@@ -21,7 +21,7 @@
     },
   };
   // The climbers take turns as you go up: a new one every CHAPTER floors.
-  const CHAPTER = 200;
+  const CHAPTER = 1000; // each ends in that world's boss fight
   // With all three worlds cleared, they climb on together, hand in hand.
   const TRIO = {
     name: 'ALL THREE', title: 'hand in hand', land: 'The Three Kingdoms', song: 'march', world: 'lyra',

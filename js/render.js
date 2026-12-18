@@ -611,15 +611,46 @@
       g.fill();
     }
 
-    // The opening picture: the three climbers together and one button.
-    function title(best) {
-      light(W / 2, 110, 250, '#ffb05a', 0.4);
-      const bob = Math.sin(clock * 2) * 3;
-      text('SPIRE', W / 2, 90 + bob, 92, '#ffd35a');
-      text('SPRINTER', W / 2, 166 + bob, 54, '#ff8a5a');
-      for (let i = 0; i < 18; i++) { g.globalAlpha = Math.max(0, Math.sin(clock * 2.5 + i * 1.7)); star(30 + hash(i, 31) * (W - 60), 30 + hash(i, 32) * 210, 5, '#fff6c8'); }
+    // Gilded lettering: a deep edge, a dark rim and a sunset face.
+    function gilded(str, x, y, size, colors, spacing) {
+      g.save();
+      g.font = `900 ${size}px Copperplate, "Trajan Pro", Georgia, serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.letterSpacing = spacing + 'px';
+      for (let d = 9; d > 0; d--) { g.fillStyle = d > 6 ? '#1a0a2a' : '#8a3a14'; g.fillText(str, x, y + d); }
+      g.lineWidth = size / 6; g.strokeStyle = '#1a0a2a'; g.strokeText(str, x, y);
+      g.lineWidth = size / 16; g.strokeStyle = '#fff3c4'; g.strokeText(str, x, y);
+      const face = g.createLinearGradient(0, y - size * 0.45, 0, y + size * 0.42);
+      colors.forEach((c, i) => face.addColorStop(i / (colors.length - 1), c));
+      g.fillStyle = face; g.fillText(str, x, y);
+      g.restore();
+    }
+
+    function logo(y) {
+      const c = W / 2;
+      light(c, y + 30, 250, '#ffb03a', 0.55);
+      // a little spire with a star rises behind the name
+      g.fillStyle = '#1a0a2acc'; g.beginPath(); g.moveTo(c - 44, y - 8); g.lineTo(c, y - 92); g.lineTo(c + 44, y - 8); g.fill();
+      g.strokeStyle = '#ffd35a'; g.lineWidth = 2.5; g.stroke();
+      light(c, y - 96, 36, '#fff0a0', 1); star(c, y - 96, 13 + Math.sin(clock * 3) * 2, '#fff6c8');
+      gilded('SPIRE', c, y + 18, 96, ['#fffbe0', '#ffdc62', '#ff9a2a', '#e8622a'], 6);
+      // ribbon
+      const ry = y + 96;
+      g.fillStyle = '#6a1444';
+      for (const s of [-1, 1]) { g.beginPath(); g.moveTo(c + s * 150, ry - 12); g.lineTo(c + s * 212, ry - 8); g.lineTo(c + s * 192, ry + 8); g.lineTo(c + s * 212, ry + 26); g.lineTo(c + s * 150, ry + 24); g.fill(); }
+      const cloth = g.createLinearGradient(0, ry - 26, 0, ry + 26);
+      cloth.addColorStop(0, '#d8366a'); cloth.addColorStop(1, '#8a1c52');
+      g.fillStyle = cloth; g.beginPath(); g.moveTo(c - 172, ry - 22); g.quadraticCurveTo(c, ry - 34, c + 172, ry - 22); g.lineTo(c + 166, ry + 22); g.quadraticCurveTo(c, ry + 10, c - 166, ry + 22); g.fill();
+      g.strokeStyle = '#ffd35a'; g.lineWidth = 2; g.stroke();
+      gilded('SPRINTER', c, ry - 3, 36, ['#ffffff', '#ffe9a8'], 6);
+      for (let i = 0; i < 16; i++) { g.globalAlpha = Math.max(0, Math.sin(clock * 2.5 + i * 1.7)); star(40 + hash(i, 31) * (W - 80), y - 70 + hash(i, 32) * 220, 5, '#fff6c8'); }
       g.globalAlpha = 1;
-      [['lyra', 108, 392, 3], ['nutmeg', 374, 392, 3], ['pip', W / 2, 420, 4]].forEach(([id, x, floor, size], i) => {
+    }
+
+    // The opening picture: the name and the three climbers. Space or a click starts.
+    function title(best) {
+      logo(126 + Math.sin(clock * 2) * 3);
+      [['lyra', 108, 458, 3.2], ['nutmeg', 374, 458, 3.2], ['pip', W / 2, 494, 4.3]].forEach(([id, x, floor, size], i) => {
         const hop = Math.abs(Math.sin(clock * 2.6 + i * 2)) * 12;
         light(x, floor - 50, 90, WORLDS[id].glow, 0.55);
         oval(x, floor + 6, size * 15, size * 3.4, '#0007'); oval(x, floor + 2, size * 14, size * 3, WORLDS[id].top); oval(x, floor, size * 12, size * 2.2, '#ffffff66');
@@ -628,15 +659,8 @@
         g.restore();
       });
       art.reset();
-      const pulse = 1 + Math.sin(clock * 4) * 0.03, bw = 220 * pulse, bh = 60 * pulse, bx = W / 2 - bw / 2, by = 530 - bh / 2;
-      light(W / 2, 530, 150, '#ffb01f', 0.55);
-      const gold = g.createLinearGradient(0, by, 0, by + bh);
-      gold.addColorStop(0, '#ffe89a'); gold.addColorStop(0.5, '#ffc23a'); gold.addColorStop(1, '#f0892a');
-      g.fillStyle = gold; g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
-      g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 18, by + 6, bw - 36, bh * 0.26, bh * 0.13); g.fill();
-      text('CLIMB', W / 2, 532, 34, '#fff');
-      cards = [{ id: 'go', x: bx, y: by, w: bw, h: bh }];
-      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}`, W / 2, 604, 13, '#fff');
+      cards = [{ id: 'go', x: -2000, y: -2000, w: 5000, h: 5000 }]; // click anywhere
+      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}`, W / 2, 596, 13, '#fff');
     }
 
     // Between worlds: the last one is cleared, and the story moves on.

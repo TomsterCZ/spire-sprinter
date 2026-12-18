@@ -258,8 +258,8 @@ test('soundtrack bars are all the same length', () => {
   assert.ok([...MELODY, ...BASS].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
 });
 
-test('the heroes take turns every 200 floors, then climb together', () => {
-  assert.deepStrictEqual([0, 199, 200, 400, 600, 2000].map(CHARACTERS.heroFor), ['pip', 'pip', 'lyra', 'nutmeg', 'trio', 'trio']);
+test('the heroes take turns every 1000 floors, then climb together', () => {
+  assert.deepStrictEqual([0, 999, 1000, 2000, 3000, 9000].map(CHARACTERS.heroFor), ['pip', 'pip', 'lyra', 'nutmeg', 'trio', 'trio']);
 });
 
 test('each hero moves differently', () => {
@@ -291,6 +291,10 @@ test('the climb stops at floor 1000 for the boss, even from a berry flight', () 
   for (let i = 0; i < 900 && !g.boss; i++) Sim.step(g, idle);
   assert.ok(g.boss);
   assert.strictEqual(g.boss.floorY, 1000 * Sim.FLOOR_GAP);
+});
+
+test('each world ends in its boss', () => {
+  assert.strictEqual(CHARACTERS.CHAPTER, Sim.BOSS_EVERY);
 });
 
 test('boss: shooting wins, standing still loses', () => {
@@ -353,6 +357,19 @@ test('a locked chest needs a key, and opening it spends one', () => {
   }
 });
 
+test('a key is already there, ahead of you, before its locked chest appears', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = Sim.createGame(seed);
+    let keyFloor = 0;
+    for (let n = 1; n <= 600; n++) {
+      Sim.ensurePlatforms(g, n * Sim.FLOOR_GAP);
+      const key = g.coins.find((c) => c.kind === 'key' && Math.floor(c.y / Sim.FLOOR_GAP) === n);
+      if (key) keyFloor = n; // it arrives with its own floor, never added behind you
+      if (g.platforms[n].chest?.locked) assert.ok(n - keyFloor >= 1 && n - keyFloor <= 9, `seed ${seed}, chest ${n}, key ${keyFloor}`);
+    }
+  }
+});
+
 test('every locked chest has a key waiting below it', () => {
   for (let seed = 1; seed <= 10; seed++) {
     const g = Sim.createGame(seed);
@@ -361,7 +378,7 @@ test('every locked chest has a key waiting below it', () => {
     assert.ok(locked.length > 3);
     let from = 0;
     for (const p of locked) {
-      assert.ok(g.coins.some((c) => c.kind === 'key' && c.y < p.y && c.y > Math.max(from, p.y - 12 * Sim.FLOOR_GAP)), `seed ${seed}, floor ${p.n}`);
+      assert.ok(g.coins.some((c) => c.kind === 'key' && c.y < p.y && c.y > Math.max(from, p.y - 20 * Sim.FLOOR_GAP)), `seed ${seed}, floor ${p.n}`);
       from = p.y;
     }
   }

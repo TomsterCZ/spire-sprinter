@@ -78,7 +78,7 @@
       dead: false,
       coins: [], coinScore: 0, bronze: 0, silver: 0, gold: 0,
       ruby: 0, green: 0, blue: 0, violet: 0, diamond: 0,
-      berries: 0, nextBerry: 6, nextChest: 14, chests: 0, keys: 0,
+      berries: 0, nextBerry: 6, nextChest: 14, keys: 0, lockNext: false, keyAt: Infinity,
       boost: null, pads: new Set(),
       boss: null, bossAt: BOSS_EVERY, bosses: 0,
       events: [],
@@ -107,10 +107,15 @@
     const x0 = Math.round(lo + game.rand() * (hi - lo));
     const plat = { n, x0, x1: x0 + w, y, ice: n > 60 && Math.floor(n / 25) % 4 === 3 };
     if (n >= game.nextChest) {
-      // The very first chest is free; after that about half are locked.
-      plat.chest = { x: (x0 + x0 + w) / 2, open: false, locked: game.chests++ > 0 && game.rand() < 0.5 };
-      if (plat.chest.locked) hideKey(game, n);
+      // Locked only if its key really was put on the way up.
+      plat.chest = { x: (x0 + x0 + w) / 2, open: false, locked: game.lockNext && game.keyAt === null };
       game.nextChest = n + 30 + Math.floor(game.rand() * 30);
+      // The very first chest is free; after that about half are locked.
+      game.lockNext = game.rand() < 0.5;
+      game.keyAt = game.lockNext ? game.nextChest - 4 - Math.floor(game.rand() * 4) : Infinity;
+    } else if (game.keyAt !== null && n >= game.keyAt) {
+      addItem(game, (x0 + x0 + w) / 2, y + FLOATING, 'key');
+      game.keyAt = null; // placed
     } else if (n >= game.nextBerry) addBerry(game, plat);
     else addCoins(game, plat);
     return plat;
@@ -136,16 +141,6 @@
       const height = game.rand() < 0.5 ? LYING : FLOATING;
       for (let i = 0; i < count; i++) addItem(game, mid + (i - (count - 1) / 2) * 24, plat.y + height, kind);
     } else if (roll < 0.39) addItem(game, mid + (game.rand() - 0.5) * spread, plat.y + FLOATING, pickGem(game));
-  }
-
-  // The key to a locked chest hangs a few floors below it.
-  function hideKey(game, chestFloor) {
-    let m = chestFloor - 3 - Math.floor(game.rand() * 5);
-    while (m > 1 && (game.platforms[m].x1 <= game.platforms[m].x0 || game.platforms[m].chest)) m--;
-    const plat = game.platforms[m];
-    // clear that ledge so the key is easy to see
-    game.coins = game.coins.filter((c) => c.kind === 'berry' || Math.floor(c.y / FLOOR_GAP) !== m);
-    addItem(game, (plat.x0 + plat.x1) / 2 + 26, plat.y + FLOATING, 'key');
   }
 
   function addBerry(game, plat) {
@@ -240,8 +235,10 @@
     const p = game.player;
     const lo = Math.min(prevY, p.y) - 8, hi = Math.max(prevY, p.y) + 34;
     const reach = game.boost ? 30 : game.P.grab;
+    // keys matter, so they are easy to catch: a wide, tall grab
     for (const c of game.coins) {
-      if (c.taken || c.delay > 0 || c.y < lo || c.y > hi || Math.abs(c.x - p.x) > reach) continue;
+      const extra = c.kind === 'key' ? 24 : 0;
+      if (c.taken || c.delay > 0 || c.y < lo - extra || c.y > hi + extra || Math.abs(c.x - p.x) > reach + extra) continue;
       if (c.kind === 'berry') {
         // None are picked up during a flight.
         if (game.boost || game.berries >= BERRY_MAX) continue;
