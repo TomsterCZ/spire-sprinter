@@ -29,6 +29,7 @@ Open `index.html` in a browser, or build the Mac app (needs the Xcode command li
 
 ```sh
 ./build-app.sh      # makes "Spire Sprinter.app" next to the script
+./package.sh        # makes the installer, SpireSprinter.pkg
 node --test         # tests the physics and the level rules
 ```
 

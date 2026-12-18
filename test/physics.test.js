@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Sim = require('../js/physics.js');
-const { MELODY, BASS, WALTZ, HARP, JINGLE, OOM } = require('../js/music.js');
+const { MELODY, BASS, WALTZ, HARP, JINGLE, OOM, LULL, PADS } = require('../js/music.js');
 const CHARACTERS = require('../js/characters.js');
 
 const idle = { left: false, right: false, jump: false };
@@ -249,6 +249,42 @@ test('a boss fight starts with five lives', () => {
   assert.strictEqual(g.boss.hearts, 5);
 });
 
+test('landing on the same floor drops the streak', () => {
+  const g = openAir();
+  g.combo = 12; g.comboJumps = 3; g.comboTimer = 3;
+  Sim.step(g, jump);
+  for (let i = 0; i < 100; i++) Sim.step(g, idle);
+  assert.ok(g.player.grounded);
+  assert.strictEqual(g.combo, 0);
+});
+
+test('the bounce off a chest does not drop the streak', () => {
+  const g = openAir();
+  g.coins = [];
+  g.platforms[0].chest = { x: 200, open: false };
+  g.combo = 8; g.comboJumps = 2; g.comboTimer = 3; g.lastLanded = 0;
+  g.freeLanding = true; // arriving from a flight
+  Object.assign(g.player, { x: 200, y: 40, vy: -100, grounded: false });
+  for (let i = 0; i < 110; i++) Sim.step(g, idle);
+  assert.ok(g.platforms[0].chest.open && g.player.grounded);
+  assert.strictEqual(g.combo, 8);
+});
+
+test('the jump bonus keeps growing with the streak', () => {
+  const g = openAir();
+  const at = (combo) => { g.combo = combo; return Sim.jumpBoost(g); };
+  assert.ok(Math.abs(at(30) - 0.22) < 0.001);
+  assert.ok(at(120) > 0.4 && at(480) > 0.8 && at(2000) > at(480));
+});
+
+test('there is no limit to the berries you can carry', () => {
+  const g = openAir();
+  g.berries = 9;
+  g.coins = [{ x: 200, y: 16, kind: 'berry', taken: false }];
+  Sim.step(g, idle);
+  assert.strictEqual(g.berries, 10);
+});
+
 test('jumping never spends the berries', () => {
   const g = openAir();
   g.berries = 3;
@@ -299,6 +335,7 @@ test('each hero moves differently', () => {
 test('the other two tunes have whole bars', () => {
   assert.strictEqual(WALTZ.length, HARP.length * 6);
   assert.strictEqual(JINGLE.length, OOM.length * 8);
+  assert.strictEqual(LULL.length, PADS.length * 2 * 8);
   assert.ok([...WALTZ, ...JINGLE].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
 });
 

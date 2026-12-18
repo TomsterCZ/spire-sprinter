@@ -129,7 +129,27 @@
     if (s % 2 === 1) hit(t, 0.03, 0.09, 7000);
   }
 
+  // Title screen: a slow, soft piece in C. Original. One chord and eight eighth-notes per bar.
+  const LULL = [
+    'E5 - - - G5 - - -', 'C5 - - - - - . .', 'A4 - - - C5 - E5 -', 'D5 - - - - - . .',
+    'G5 - - - E5 - - -', 'A5 - - G5 E5 - - -', 'F5 - E5 - C5 - A4 -', 'B4 - - - D5 - - -',
+  ].join(' ').split(' ');
+  const PADS = [['C3', 'G3', 'B3', 'E4'], ['A2', 'E3', 'G3', 'C4'], ['F2', 'C3', 'E3', 'A3'], ['G2', 'D3', 'F3', 'B3']];
+  function playLull(i, t, len) {
+    const bar = Math.floor(i / 16) % 8, s = i % 16, chord = PADS[bar % 4];
+    if (s === 0) { // a warm pad that swells and fades
+      for (const note of chord.slice(1)) pluck(musicBus, 'sine', freq(note), t, len * 17, 0.11, 0.7);
+      pluck(bassBus, 'triangle', freq(chord[0]), t, len * 14, 0.35, 0.15);
+    }
+    if (s % 4 === 2) pluck(musicBus, 'triangle', freq(chord[1 + ((s - 2) / 4) % 3]) * 2, t, 1.1, 0.06, 0.02);
+    if (s % 2 === 0) {
+      const m = noteAt(LULL, bar * 8 + s / 2);
+      if (m) for (const [delay, vol] of [[0, 0.2], [len * 3, 0.06]]) pluck(musicBus, 'sine', m.f, t + delay, len * 2 * m.hold + 0.9, vol, 0.05, 0.004);
+    }
+  }
+
   const SONGS = {
+    lull: { bpm: 70, steps: 128, play: playLull },
     boss: { bpm: 150, steps: 128, play: playBoss },
     march: { bpm: 132, steps: 256, play: playStep },
     harp: { bpm: 96, steps: 192, play: playHarp },
@@ -262,7 +282,7 @@
         for (let i = 0; i < 18; i++) tone(sfxBus, 'triangle', 1568 * Math.pow(2, [0, 4, 7, 9, 12][(i * 3) % 5] / 12), t + 0.45 + i * 0.055 + Math.random() * 0.02, 0.12, 0.09);
       }
       if (name === 'berry') { // each of the three is pitched higher
-        const base = 440 * Math.pow(2, (v - 1) * 2 / 12);
+        const base = 440 * Math.pow(2, (Math.min(v, 6) - 1) * 2 / 12);
         [0, 7, 12, 19].forEach((s, i) => tone(sfxBus, 'triangle', base * Math.pow(2, s / 12), t + i * 0.07, 0.3, 0.22));
         if (v % 3 === 0) [24, 28, 31].forEach((s, i) => tone(sfxBus, 'square', 440 * Math.pow(2, s / 12), t + 0.32 + i * 0.08, 0.16, 0.08));
       }
@@ -291,5 +311,5 @@
   };
 
   root.Chip = Audio;
-  if (typeof module !== 'undefined') module.exports = { MELODY, BASS, WALTZ, HARP, JINGLE, OOM };
+  if (typeof module !== 'undefined') module.exports = { LULL, PADS, MELODY, BASS, WALTZ, HARP, JINGLE, OOM };
 })(typeof window !== 'undefined' ? window : {});

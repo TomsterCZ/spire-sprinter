@@ -37,7 +37,7 @@
   const WIDTH = 400, VIEW_H = 640, FLOOR_GAP = 64, HALF_W = 9;
   const STEP = 1 / 120;
   const COMBO_TIME = 3;
-  const FLOW_FLOORS = 30; // combo floors needed for full flow
+  const FLOW_FLOORS = 30; // streak at which the jump bonus reaches flowBoost; it keeps growing after
   const COIN = { bronze: 10, silver: 25, gold: 150, ruby: 300, green: 350, blue: 400, violet: 450, diamond: 600 };
   // Gems and how often each turns up (out of 100 gems).
   const GEMS = [['ruby', 30], ['green', 24], ['blue', 20], ['violet', 16], ['diamond', 10]];
@@ -70,7 +70,7 @@
       rand: rng(seed),
       platforms: [{ n: 0, x0: 0, x1: WIDTH, y: 0 }],
       player: { x: WIDTH / 2, y: 0, vx: 0, vy: 0, grounded: true, floor: 0, face: 1, cuttable: false },
-      coyote: 0, buffer: 0, jumpWas: false, berryWas: false,
+      coyote: 0, buffer: 0, jumpWas: false, freeLanding: false, berryWas: false,
       airJumps: 0, wallGrace: 0,
       time: 0, scrollTime: 0, camY: -60, level: 0,
       highest: 0, lastLanded: 0,
@@ -183,17 +183,21 @@
     // Every floor climbed counts, even a single one.
     if (delta >= 1) {
       game.combo += delta; game.comboJumps++; game.comboTimer = COMBO_TIME;
-    } else if (delta < 0) {
-      endCombo(game);
+    } else if (!game.freeLanding) {
+      endCombo(game); // you always have to go higher
     }
+    game.freeLanding = false;
     game.highest = Math.max(game.highest, plat.n);
     game.events.push({ type: 'land', floor: plat.n, delta, impact });
     if (plat.chest && !plat.chest.open && Math.abs(p.x - plat.chest.x) < 26 && openChest(game, plat)) {
       p.vy = 330; p.grounded = false; // the lid flings you up
+      game.freeLanding = true; // coming back down from that is not your mistake
     }
   }
 
-  function flow(game) { return Math.min(game.combo / FLOW_FLOORS, 1); }
+  function flow(game) { return Math.min(game.combo / FLOW_FLOORS, 1); } // 0..1, for effects
+  // Extra jump speed from the streak: quick to start, never stops growing.
+  function jumpBoost(game) { return game.P.flowBoost * Math.sqrt(game.combo / FLOW_FLOORS); }
 
   // True when the player is about to touch down within the jump-buffer window,
   // so an early press means "jump on landing", not "double jump".
@@ -253,7 +257,7 @@
       if (c.taken || c.delay > 0 || c.y < lo - extra || c.y > hi + extra || Math.abs(c.x - p.x) > reach + extra) continue;
       if (c.kind === 'berry') {
         // None are picked up during a flight.
-        if (game.boost || game.berries >= BERRY_MAX) continue;
+        if (game.boost) continue;
         c.taken = true; game.berries++;
         game.events.push({ type: 'berry', count: game.berries, x: c.x, y: c.y });
         continue;
@@ -341,6 +345,7 @@
     if (over > 0) game.camY += over * Math.min(1, 24 * dt);
     if (b.phase !== 'charge' && b.t >= b.time) {
       game.lastLanded = b.target; // the ride itself does not count as a combo
+      game.freeLanding = true;
       game.boost = null;
       p.vy = 0;
       game.airJumps = game.P.airJumps;
@@ -502,7 +507,7 @@
     // Holding jump hops again on landing; a tap just before landing is buffered.
     if ((game.buffer > 0 || input.jump) && (p.grounded || game.coyote > 0)) {
       const run = Math.max(0, Math.abs(p.vx) - 60) * P.speedBonus;
-      p.vy = (P.jumpSpeed + run) * (1 + P.flowBoost * flow(game));
+      p.vy = (P.jumpSpeed + run) * (1 + jumpBoost(game));
       p.grounded = false; p.cuttable = true;
       game.coyote = 0; game.buffer = 0;
       game.events.push({ type: 'jump', power: p.vy });
@@ -571,8 +576,8 @@
       game.camY += (28 + level * 16) * dt;
     }
     const over = p.y - (game.camY + VIEW_H * 0.6);
-    if (over > 0) game.camY += over * Math.min(1, 9 * dt);
-    ensurePlatforms(game, game.camY + VIEW_H + FLOOR_GAP);
+    if (over > 0) game.camY += over * Math.min(1, (9 + Math.max(0, p.vy) / 140) * dt);
+    ensurePlatforms(game, game.camY + VIEW_H * 1.7); // the view can pull back
 
     if (p.y < game.camY - 30) {
       endCombo(game);
@@ -583,7 +588,7 @@
 
   function score(game) { return game.highest * 10 + game.bonus + game.coinScore; }
 
-  const api = { BERRY_MAX, MEGA_FLOORS, BOSS_EVERY, ARENA_FLOORS, HEARTS, BOSS_BONUS, practiceBoss, COIN, BERRIES_NEEDED, FLIGHT_FLOORS, CHARGE_TIME, CRUISE_TIME, FLOW_FLOORS, GEMS, flow, DEFAULTS, WIDTH, VIEW_H, FLOOR_GAP, HALF_W, STEP, COMBO_TIME, createGame, ensurePlatforms, step, score };
+  const api = { BERRY_MAX, MEGA_FLOORS, BOSS_EVERY, ARENA_FLOORS, HEARTS, BOSS_BONUS, practiceBoss, COIN, BERRIES_NEEDED, FLIGHT_FLOORS, CHARGE_TIME, CRUISE_TIME, FLOW_FLOORS, GEMS, flow, jumpBoost, DEFAULTS, WIDTH, VIEW_H, FLOOR_GAP, HALF_W, STEP, COMBO_TIME, createGame, ensurePlatforms, step, score };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sim = api;
 })(this);

@@ -226,8 +226,10 @@
       bossHurt = Math.max(0, bossHurt - dt);
       const phase = game?.boost?.phase, flying = phase === 'cruise';
       zoomPrev = zoom;
-      const goal = phase === 'charge' ? 0.72 : flying ? (game.boost.mega ? 0.4 : 0.46) : 1;
-      zoom += (goal - zoom) * (1 - Math.exp(-(phase === 'brake' ? 3.2 : phase ? 3 : 4) * dt));
+      // a long streak jumps higher, so the view pulls back a little to fit it
+      const streak = game && !game.boss ? Math.max(0.64, 1 - Sim.jumpBoost(game) * 0.45) : 1;
+      const goal = phase === 'charge' ? 0.72 : flying ? (game.boost.mega ? 0.4 : 0.46) : phase ? 1 : streak;
+      zoom += (goal - zoom) * (1 - Math.exp(-(phase === 'brake' ? 3.2 : phase ? 3 : 2) * dt));
       const speed = phase ? Math.min(1, game.player.vy / 2600) : 0;
       rush += (speed - rush) * (1 - Math.exp(-8 * dt));
       // smear while the lens is moving, and while we are
@@ -573,7 +575,7 @@
         g.fillStyle = '#0009'; g.beginPath(); g.roundRect(48, 60, 12, 160, 6); g.fill();
         g.fillStyle = flow >= 1 ? '#7ff3ff' : '#ff8a3d'; g.beginPath(); g.roundRect(51, 63 + 154 * (1 - k), 6, 154 * k, 3); g.fill();
         text(String(game.combo), 54, 236, 20, '#ffd35a');
-        text(`JUMP +${Math.round(flow * game.P.flowBoost * 100)}%`, 56, 254, 8, '#fff');
+        text(`JUMP +${Math.round(Sim.jumpBoost(game) * 100)}%`, 56, 254, 8, '#fff');
       }
       // hints appear only when they can be used
       if (game.berries >= 3 && !game.boost) {

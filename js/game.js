@@ -115,7 +115,11 @@
       rows.append(label);
     }
   }
-  Chip.setSong(info(who).song);
+  // The title screen has its own quiet music. The app may play it at once; a browser waits for a click or key.
+  Chip.setSong('lull');
+  Chip.start();
+  addEventListener('blur', () => { if (mode === 'title') Chip.pause(true); });
+  addEventListener('focus', () => { if (mode === 'title') Chip.pause(false); });
   buildPanel();
   document.getElementById('reset').onclick = (e) => {
     Object.assign(params, baseFor(who)); save('spire.tune2.' + who, {}); buildPanel(); e.target.blur();
