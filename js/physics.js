@@ -26,6 +26,12 @@
     coyote: 0.08,       // seconds you can still jump after walking off a ledge
     buffer: 0.12,       // seconds an early jump press is remembered
     ledge: 4,           // extra px of forgiveness at platform edges
+    grab: 17,           // how far to the side you can pick things up
+    bossHealth: 24,     // hits needed for the first boss (each later one needs 12 more)
+    bossHearts: 3,      // hits you can take
+    bossPause: 1.9,     // seconds between attacks (shortens as the boss weakens)
+    bossAim: 1,         // speed of what the boss throws, 1 = normal
+    shotPause: 0.38,    // seconds between your shots
   };
 
   const WIDTH = 400, VIEW_H = 640, FLOOR_GAP = 64, HALF_W = 9;
@@ -40,7 +46,7 @@
   const BERRY_MAX = 6, MEGA_FLOORS = 300, MEGA_TIME = 7;
   const SLOW_AT = 0.76; // fraction of the cruise where braking and zoom-in begin
 
-  const BOSS_EVERY = 2000, ARENA_FLOORS = 10, HEARTS = 3, BOSS_BONUS = 5000;
+  const BOSS_EVERY = 1000, ARENA_FLOORS = 10, HEARTS = 3, BOSS_BONUS = 5000;
   // Ledges inside the arena, by floors above the arena floor: [left, right].
   // Item heights above a ledge: resting on it, or floating clear below the next one (ledges are 16 px thick).
   const LYING = 11, FLOATING = 30, MARGIN = 30;
@@ -233,7 +239,7 @@
   function collect(game, prevY) {
     const p = game.player;
     const lo = Math.min(prevY, p.y) - 8, hi = Math.max(prevY, p.y) + 34;
-    const reach = game.boost ? 30 : 17;
+    const reach = game.boost ? 30 : game.P.grab;
     for (const c of game.coins) {
       if (c.taken || c.delay > 0 || c.y < lo || c.y > hi || Math.abs(c.x - p.x) > reach) continue;
       if (c.kind === 'berry') {
@@ -337,8 +343,8 @@
   function startBoss(game) {
     const floorY = game.bossAt * FLOOR_GAP;
     ensurePlatforms(game, floorY + VIEW_H);
-    const hp = 24 + game.bosses * 12;
-    game.boss = { floorY, t: 0, hp, max: hp, hearts: HEARTS, safe: 0, x: WIDTH / 2, y: floorY + 640, next: 2.2, wave: 0, cool: 0, hazards: [], shots: [] };
+    const hp = game.P.bossHealth + game.bosses * 12;
+    game.boss = { floorY, t: 0, hp, max: hp, hearts: game.P.bossHearts, full: game.P.bossHearts, safe: 0, x: WIDTH / 2, y: floorY + 640, next: 2.2, wave: 0, cool: 0, hazards: [], shots: [] };
     game.boost = null;
     game.events.push({ type: 'bossStart' });
   }
@@ -358,7 +364,7 @@
   function attack(game) {
     const b = game.boss, p = game.player, kind = b.wave++ % 3, anger = 1 - b.hp / b.max;
     if (kind === 0) {
-      const aim = Math.atan2(p.y + 16 - b.y, p.x - b.x), speed = 190 + anger * 90;
+      const aim = Math.atan2(p.y + 16 - b.y, p.x - b.x), speed = (190 + anger * 90) * game.P.bossAim;
       for (const off of anger > 0.5 ? [-0.5, -0.25, 0, 0.25, 0.5] : [-0.32, 0, 0.32]) {
         b.hazards.push({ kind: 'orb', x: b.x, y: b.y, vx: Math.cos(aim + off) * speed, vy: Math.sin(aim + off) * speed, r: 9, warn: 0 });
       }
@@ -366,11 +372,11 @@
       const count = 4 + Math.round(anger * 3);
       for (let i = 0; i < count; i++) {
         const x = i === 0 ? p.x : 20 + game.rand() * (WIDTH - 40);
-        b.hazards.push({ kind: 'rock', x, y: b.floorY + 570, vx: 0, vy: -(250 + anger * 110), r: 12, warn: 0.75 + i * 0.12 });
+        b.hazards.push({ kind: 'rock', x, y: b.floorY + 570, vx: 0, vy: -(250 + anger * 110) * game.P.bossAim, r: 12, warn: 0.75 + i * 0.12 });
       }
     } else {
       const side = p.x > WIDTH / 2 ? -1 : 1;
-      b.hazards.push({ kind: 'roller', x: side > 0 ? 14 : WIDTH - 14, y: b.floorY + 13, vx: side * (170 + anger * 100), vy: 0, r: 13, warn: 0.7 });
+      b.hazards.push({ kind: 'roller', x: side > 0 ? 14 : WIDTH - 14, y: b.floorY + 13, vx: side * (170 + anger * 100) * game.P.bossAim, vy: 0, r: 13, warn: 0.7 });
     }
     game.events.push({ type: 'throw', attack: kind });
   }
@@ -382,17 +388,17 @@
     b.cool = Math.max(0, b.cool - dt);
     const arrive = Math.min(b.t / 1.8, 1);
     b.x = WIDTH / 2 + Math.sin(b.t * 0.9) * 130 * arrive;
-    b.y = b.floorY + 450 + (1 - arrive) * (1 - arrive) * 300 + Math.sin(b.t * 2.1) * 12;
+    b.y = b.floorY + 405 + (1 - arrive) * (1 - arrive) * 300 + Math.sin(b.t * 2.1) * 12;
 
     if (input.shoot && b.cool <= 0 && arrive >= 1) {
       const aim = Math.atan2(b.y - (p.y + 16), b.x - p.x);
       b.shots.push({ x: p.x, y: p.y + 16, vx: Math.cos(aim) * 560, vy: Math.sin(aim) * 560 });
-      b.cool = 0.38;
+      b.cool = game.P.shotPause;
       game.events.push({ type: 'shot' });
     }
     if ((b.next -= dt) <= 0) {
       attack(game);
-      b.next = 1.9 - (1 - b.hp / b.max) * 0.8;
+      b.next = game.P.bossPause * (1 - (1 - b.hp / b.max) * 0.4);
     }
     for (const q of b.shots) {
       q.x += q.vx * dt; q.y += q.vy * dt;
@@ -405,6 +411,11 @@
     for (const h of b.hazards) {
       if (h.warn > 0) { h.warn -= dt; continue; }
       h.x += h.vx * dt; h.y += h.vy * dt;
+      if (h.kind === 'rock' && h.y <= b.floorY + 8) { // shatters on the floor
+        h.gone = true;
+        game.events.push({ type: 'smash', x: h.x, y: b.floorY + 4 });
+        continue;
+      }
       // the hero is a short upright capsule
       const dy = h.y - Math.max(p.y + 8, Math.min(p.y + 24, h.y));
       if (b.safe <= 0 && Math.hypot(h.x - p.x, dy) < h.r + 7) {

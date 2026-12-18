@@ -39,8 +39,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if message.body as? String == "fullscreen" { window.toggleFullScreen(nil) }
     }
 
+    // `--boss` opens straight into a practice fight, paused until you are ready.
+    func startBossPractice(_ view: WKWebView) {
+        guard CommandLine.arguments.contains("--boss") else { return }
+        view.evaluateJavaScript("for (const code of ['KeyB', 'KeyP']) { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); }")
+    }
+
     // Developer check: SPIRE_SNAPSHOT=/path.png plays a few seconds, saves the view and quits.
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        startBossPractice(view)
         guard let path = ProcessInfo.processInfo.environment["SPIRE_SNAPSHOT"] else { return }
         let script = """
         const errors = [];

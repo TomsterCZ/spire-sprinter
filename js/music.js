@@ -228,7 +228,7 @@
     restart() { step = 0; level = 0; if (ctx) duck(1, 0.05); if (ctx) nextTime = ctx.currentTime + 0.05; },
     pause(p) { if (ctx) p ? ctx.suspend() : ctx.resume(); },
     setLevel(l) { level = l; },
-    setSong(name) { if (SONGS[name] !== song) { song = SONGS[name]; this.restart(); } },
+    setSong(name) { if (SONGS[name] !== song) { const speed = level; song = SONGS[name]; this.restart(); level = speed; } },
     toggleMusic() { musicOn = !musicOn; return musicOn; },
     sfx(name, v) {
       if (!ctx) return;
@@ -249,6 +249,7 @@
       if (name === 'throw') tone(sfxBus, 'sawtooth', 300, t, 0.18, 0.1, 110);
       if (name === 'bossHit') { tone(sfxBus, 'square', 220, t, 0.07, 0.14, 110); hit(t, 0.07, 0.25, 2000, sfxBus); }
       if (name === 'hurt') { tone(sfxBus, 'sawtooth', 440, t, 0.3, 0.2, 80); hit(t, 0.2, 0.3, 600, sfxBus); }
+      if (name === 'smash') { hit(t, 0.18, 0.28, 500, sfxBus); tone(sfxBus, 'triangle', 120, t, 0.14, 0.3, 40); }
       if (name === 'bossStart') { tone(sfxBus, 'sawtooth', 55, t, 1.4, 0.25, 44); tone(sfxBus, 'square', 110, t, 1.4, 0.1, 87); }
       if (name === 'bossDown') { hit(t, 1.2, 0.45, 300, sfxBus); [0, 4, 7, 12, 16, 19, 24, 28].forEach((n, i) => tone(sfxBus, 'square', 392 * Math.pow(2, n / 12), t + 0.3 + i * 0.09, 0.4, 0.1)); }
       if (name === 'key') [0, 7, 12, 19].forEach((n, i) => tone(sfxBus, 'triangle', 1175 * Math.pow(2, n / 12), t + i * 0.05, 0.22, 0.18));

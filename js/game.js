@@ -9,15 +9,15 @@
 
   const params = {};
   // Each climber has their own physics, plus whatever you changed for them in the tuning panel.
-  const baseFor = (id) => Object.assign({}, DEFAULTS, CHARACTERS[id].params);
+  const baseFor = (id) => Object.assign({}, DEFAULTS, info(id).params);
   const tuned = (id) => Object.assign(baseFor(id), load('spire.tune.' + id, {}));
-  let who = load('spire.who', 'pip');
-  if (!CHARACTERS[who]) who = 'pip';
+  let who = 'pip'; // every climb starts here; the others follow as you go up
   let best = load('spire.best', { score: 0, floor: 0, combo: 0 });
   let hitstop = 0; // brief freeze that sells the flight's take-off
   let game, mode = 'title', prev = { x: 0, y: 0, cam: 0 }, run = 0;
 
   function newGame() {
+    who = heroFor(0);
     Object.assign(params, tuned(who));
     game = Sim.createGame((Date.now() + run++) >>> 0, params);
     Sim.ensurePlatforms(game, VIEW_H);
@@ -47,13 +47,10 @@
     if (e.code === 'KeyT') document.getElementById('panel').classList.toggle('open');
     if (e.code === 'KeyF') fullscreen();
     if (mode === 'title') {
-      const ids = Object.keys(CHARACTERS), at = ids.indexOf(who);
-      if (KEYS.left.includes(e.code)) choose(ids[(at + ids.length - 1) % ids.length]);
-      else if (KEYS.right.includes(e.code)) choose(ids[(at + 1) % ids.length]);
-      else if (e.code === 'Enter' || e.code === 'Space') begin();
+      if (e.code === 'Enter' || e.code === 'Space' || KEYS.jump.includes(e.code)) begin();
       else if (e.code === 'KeyB') { begin(); Sim.practiceBoss(game); snapshot(); handleEvents(); }
     }
-    else if (e.code === 'KeyC' && (mode === 'dead' || mode === 'pause')) menu();
+    else if (game.practice && (e.code === 'KeyR' || (mode === 'dead' && e.code === 'Enter'))) { begin(); Sim.practiceBoss(game); snapshot(); handleEvents(); }
     else if (mode === 'dead' && (e.code === 'Enter' || e.code === 'KeyR')) begin();
     else if (mode === 'play' && (e.code === 'KeyP' || e.code === 'Escape')) pause(true);
     else if (mode === 'pause' && (e.code === 'KeyP' || e.code === 'Escape')) pause(false);
@@ -62,21 +59,28 @@
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => { held.clear(); if (mode === 'play') pause(true); });
 
-  function choose(id) {
-    who = id;
-    save('spire.who', id);
-    Chip.setSong(CHARACTERS[id].song);
-    newGame();
+  const STORY_TIME = 3.6;
+  let story = 0;
+
+  // Hand the climb to the next hero: their movement, world and music.
+  function takeTurns() {
+    const next = heroFor(game.highest);
+    if (next === who || game.boss || game.boost || game.practice) return;
+    who = next;
+    Object.assign(params, tuned(who));
+    Chip.setSong(info(who).song);
     buildPanel();
+    view.change(who, game);
+    game.player.vx = 0;
+    mode = 'story'; // "World cleared" holds the game for a moment
+    story = STORY_TIME;
   }
-  function menu() { mode = 'title'; Chip.pause(false); Chip.setSong(CHARACTERS[who].song); newGame(); }
   addEventListener('pointerdown', (e) => {
-    const id = mode === 'title' && e.target.id === 'game' && view.hit(e.clientX, e.clientY);
-    if (!id) return;
+    if (mode !== 'title' || e.target.id !== 'game' || !view.hit(e.clientX, e.clientY)) return;
     Chip.start();
-    if (id === 'go' || id === who) begin(); else choose(id);
+    begin();
   });
-  function begin() { newGame(); mode = 'play'; Chip.pause(false); Chip.setSong(CHARACTERS[who].song); Chip.restart(); }
+  function begin() { newGame(); buildPanel(); mode = 'play'; Chip.pause(false); Chip.setSong(info(who).song); Chip.restart(); }
   function pause(p) { mode = p ? 'pause' : 'play'; Chip.pause(p); }
   function fullscreen() {
     const app = window.webkit?.messageHandlers?.app; // the Mac app handles its own window
@@ -87,6 +91,9 @@
 
   // ---- tuning panel ----
   const SLIDERS = [
+    // boss fight (health and hearts apply from the next try: press R)
+    ['bossHealth', 6, 80, 2], ['bossHearts', 1, 8, 1], ['bossPause', 0.6, 3.5, 0.1], ['bossAim', 0.4, 2, 0.05], ['shotPause', 0.1, 1, 0.02],
+    // movement
     ['runSpeed', 200, 700, 10], ['burstAccel', 500, 4000, 50], ['burstSpeed', 0, 400, 10], ['runAccel', 200, 2000, 20],
     ['turnAccel', 500, 4000, 50], ['friction', 200, 3000, 50], ['airAccel', 0, 2000, 25], ['airTurn', 0, 3500, 50],
     ['gravity', 700, 2600, 25], ['apexHang', 0.3, 1, 0.05], ['jumpSpeed', 440, 800, 5], ['speedBonus', 0, 2.5, 0.05],
@@ -108,7 +115,7 @@
       rows.append(label);
     }
   }
-  Chip.setSong(CHARACTERS[who].song);
+  Chip.setSong(info(who).song);
   buildPanel();
   document.getElementById('reset').onclick = (e) => {
     Object.assign(params, baseFor(who)); save('spire.tune.' + who, {}); buildPanel(); e.target.blur();
@@ -120,6 +127,7 @@
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
     if (hitstop > 0) { hitstop -= dt; view.update(dt * 0.25); } else acc += dt;
     last = now;
+    if (mode === 'story' && (story -= dt) <= 0) mode = 'play';
     while (acc >= STEP && hitstop <= 0) {
       acc -= STEP;
       if (mode !== 'play') continue;
@@ -130,13 +138,15 @@
       });
       handleEvents();
       tapped.clear();
+      takeTurns();
       view.update(STEP, game);
     }
     if (mode !== 'play' && mode !== 'pause') view.update(dt);
     const a = mode === 'play' ? acc / STEP : 1;
+    const told = STORY_TIME - story; // seconds into the story card
     const p = game.player;
     view.draw({
-      game, mode, best, who,
+      game, mode, best, who, told,
       px: prev.x + (p.x - prev.x) * a,
       py: prev.y + (p.y - prev.y) * a,
       cam: prev.cam + (game.camY - prev.cam) * a,
@@ -155,7 +165,7 @@
       else Chip.sfx(e.type);
       if (e.type === 'blast') hitstop = 0.14;
       if (e.type === 'bossStart') Chip.setSong('boss');
-      if (e.type === 'bossGone') Chip.setSong(CHARACTERS[who].song);
+      if (e.type === 'bossGone') Chip.setSong(info(who).song);
       if (e.type === 'die') {
         mode = 'dead';
         if (game.practice) continue;

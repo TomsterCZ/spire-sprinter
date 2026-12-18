@@ -12,16 +12,16 @@
     },
     lyra: {
       sky: ['#5a7fd6', '#a99be8', '#f4b8d0', '#ffe2b0'], top: '#ff9ec4', glow: '#ffd6ef', boss: 'THE STORM CROW',
-      bands: ['THE SKY GARDENS', 'THE RAINBOW REACH', 'THE ROSE CLOUDS', 'THE SINGING HEIGHTS'], washes: [null, '#4fb6e8', '#e86aa8', '#4a3aa8'],
+      bands: ['THE SKY KINGDOM', 'THE RAINBOW REACH', 'THE ROSE CLOUDS', 'THE SINGING HEIGHTS'], washes: [null, '#4fb6e8', '#e86aa8', '#4a3aa8'],
     },
     nutmeg: {
       sky: ['#1d5f7a', '#4fa59a', '#f2c46a', '#ffdf9a'], top: '#b8e05a', glow: '#ffc04a', boss: 'THE OLD OWL',
-      bands: ['THE AMBER WOODS', 'THE HIGH BRANCHES', 'THE GOLDEN CANOPY', 'THE FIREFLY CROWN'], washes: [null, '#3a7a2a', '#d0701a', '#10303a'],
+      bands: ['THE AMBER KINGDOM', 'THE HIGH BRANCHES', 'THE GOLDEN CANOPY', 'THE FIREFLY CROWN'], washes: [null, '#3a7a2a', '#d0701a', '#10303a'],
     },
   };
 
   function createArt(g, { sprite, light }) {
-    let layers = null, layerKey = '', trail = null;
+    let layers = null, layerKey = '', trails = {};
     const platforms = new Map();
 
     const disc = (x, y, r, c, ctx = g) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); };
@@ -305,7 +305,8 @@
     function flow(id, x, y, p, clock, boosting) {
       const ax = x - p.face * (id === 'nutmeg' ? 7 : 4), ay = y - (id === 'nutmeg' ? 9 : id === 'lyra' ? 27 : 20);
       const len = id === 'lyra' ? 3.6 : id === 'nutmeg' ? 4.6 : 4.2;
-      if (!trail || Math.hypot(trail[0].x - ax, trail[0].y - ay) > 90) trail = Array.from({ length: 8 }, (_, i) => ({ x: ax - p.face * i * 2, y: ay + i * 2 }));
+      let trail = trails[id];
+      if (!trail || Math.hypot(trail[0].x - ax, trail[0].y - ay) > 90) trail = trails[id] = Array.from({ length: 8 }, (_, i) => ({ x: ax - p.face * i * 2, y: ay + i * 2 }));
       trail[0] = { x: ax, y: ay };
       for (let i = 1; i < trail.length; i++) {
         const c = trail[i], a = trail[i - 1];
@@ -387,76 +388,175 @@
     }
 
     // ---------------- bosses and what they throw ----------------
-    function boss(id, x, y, t, hurt) {
+    function boss(id, x, y, t, hurt, rage = 0, charge = 0) {
       const flash = hurt > 0 && Math.sin(t * 60) > 0;
       const c = (col) => (flash ? '#ffffff' : col);
-      light(x, y, 110, id === 'pip' ? '#8a3aff' : id === 'lyra' ? '#4a7aff' : '#ff9a2a', 0.55);
-      const flap = Math.sin(t * 6);
-      if (id === 'pip') {
-        for (let i = 0; i < 7; i++) { const sx = x - 42 + i * 14; line(c('#1a0f30'), 9, [[sx, y + 18], [sx + Math.sin(t * 3 + i) * 9, y + 52 + (i % 2) * 8]]); }
-        oval(x, y, 48, 40, c('#241640')); oval(x, y - 8, 34, 28, c('#32205a'));
-        for (const s of [-1, 1]) {
-          poly(c('#d8c8a0'), [[x + s * 20, y - 30], [x + s * 50, y - 56], [x + s * 34, y - 20]]);
-          oval(x + s * 58, y + 6 + flap * s * 5, 13, 15, c('#32205a'));
-          light(x + s * 15, y - 8, 16, '#ff4040'); oval(x + s * 15, y - 8, 8, 4.5, '#ffdd55', s * 0.35); disc(x + s * 14, y - 8, 2.2, '#700');
-        }
-        poly('#0b0616', [[x - 20, y + 12], [x - 12, y + 7], [x - 6, y + 14], [x, y + 7], [x + 6, y + 14], [x + 12, y + 7], [x + 20, y + 12], [x, y + 25]]);
-      } else {
-        const body = id === 'lyra' ? '#26264a' : '#8a5a32', wing = id === 'lyra' ? '#3a3a72' : '#6a4222';
-        for (const s of [-1, 1]) {
-          poly(c(wing), [[x + s * 20, y - 14], [x + s * 76, y - 26 + flap * 22], [x + s * 66, y - 6 + flap * 16], [x + s * 72, y + 6 + flap * 12], [x + s * 52, y + 6 + flap * 8], [x + s * 52, y + 20 + flap * 6], [x + s * 22, y + 16]]);
-        }
-        oval(x, y, 32, 40, c(body));
-        if (id === 'lyra') {
-          poly(c('#1a1a36'), [[x - 14, y - 32], [x - 4, y - 58], [x + 2, y - 40], [x + 14, y - 54], [x + 14, y - 30]]);
-          for (const s of [-1, 1]) { light(x + s * 11, y - 16, 13, '#7ad8ff'); disc(x + s * 11, y - 16, 5.5, '#dff6ff'); disc(x + s * 11, y - 15, 2.4, '#10204a'); }
-          poly('#e8b23a', [[x - 9, y - 8], [x + 9, y - 8], [x, y + 16]]);
-          if (Math.sin(t * 7) > 0.86) line('#bfe8ff', 2.5, [[x + 46, y - 44], [x + 36, y - 20], [x + 48, y - 18], [x + 38, y + 8]]);
-        } else {
-          oval(x, y + 10, 22, 26, c('#e6c894'));
-          for (let i = 0; i < 9; i++) line(c('#a57a48'), 2, [[x - 14 + (i % 3) * 14 - 4, y + (i / 3 | 0) * 11], [x - 14 + (i % 3) * 14, y + 4 + (i / 3 | 0) * 11], [x - 10 + (i % 3) * 14, y + (i / 3 | 0) * 11]]);
-          for (const s of [-1, 1]) {
-            poly(c(wing), [[x + s * 8, y - 34], [x + s * 30, y - 54], [x + s * 28, y - 22]]);
-            disc(x + s * 13, y - 18, 13, c('#f2dfb6')); disc(x + s * 13, y - 18, 8, '#ffb41f'); disc(x + s * 13, y - 18, 4, '#140a04');
-          }
-          poly('#d98a1a', [[x - 6, y - 8], [x + 6, y - 8], [x, y + 6]]);
-        }
+      const aura = id === 'pip' ? '#9a3aff' : id === 'lyra' ? '#3a8aff' : '#ff8a1a';
+      const beat = Math.sin(t * 5), flap = Math.sin(t * 4.2);
+      const curve = (fill, start, segs) => { g.fillStyle = fill; g.beginPath(); g.moveTo(...start); for (const s of segs) g.quadraticCurveTo(...s); g.closePath(); g.fill(); };
+      g.save(); g.translate(x, y);
+      light(0, 0, 130 + beat * 6, rage > 0.6 ? '#ff2a3a' : aura, 0.7);
+      for (let i = 0; i < 10; i++) { // embers, sparks or leaves circling it
+        const a = t * 1.3 + i * TAU / 10, d = 82 + Math.sin(t * 2 + i) * 10;
+        light(Math.cos(a) * d, Math.sin(a) * d * 0.45, 7, aura, 0.9);
       }
+      const eye = (ex, ey, r, color, tilt) => {
+        light(ex, ey, r * 3, color, 0.9);
+        oval(ex, ey, r * 1.5, r * 0.8, c(color), tilt); oval(ex, ey, r * 0.3, r * 0.75, '#1a0008', tilt);
+      };
+
+      if (id === 'pip') { // the Night Warden: a crowned wraith with floating claws
+        const sway = (i) => Math.sin(t * 3 + i) * 7;
+        curve(c('#140a2a'), [-34, -30], [[-84, 4, -70 + sway(0), 66], [-52, 40, -40 + sway(1), 78], [-24, 44, -10 + sway(2), 86], [6, 46, 20 + sway(3), 76], [42, 42, 68 + sway(4), 70], [86, 8, 34, -30]]);
+        curve(c('#2c1858'), [-28, -26], [[-52, 14, -34 + sway(1), 56], [-12, 30, 0, 62 + sway(2)], [14, 30, 36 + sway(3), 54], [54, 10, 28, -26]]);
+        curve(c('#1b0e38'), [-30, -12], [[-38, -58, 0, -62], [38, -58, 30, -12], [0, 8, -30, -12]]); // hood
+        for (const [hx, h, w] of [[-24, 26, 7], [0, 36, 8], [24, 26, 7]]) poly(c('#ffd35a'), [[hx - w, -52 + Math.abs(hx) * 0.2], [hx, -52 - h], [hx + w, -52 + Math.abs(hx) * 0.2]]);
+        line(c('#ffd35a'), 5, [[-30, -46], [0, -55], [30, -46]]); disc(0, -54, 4, '#ff3a6a');
+        oval(0, -28, 20, 22, '#05020c');
+        eye(-9, -32, 5, '#ffdd33', 0.35); eye(9, -32, 5, '#ffdd33', -0.35);
+        line(c('#ffdd33'), 1.6, [[-10, -17], [-6, -13], [-2, -17], [2, -13], [6, -17], [10, -14]]);
+        light(0, 14, 26 + charge * 30, '#ff4ad8', 0.9); poly(c('#ff6ae0'), [[0, 0], [11, 14], [0, 30], [-11, 14]]); poly('#ffd6f6', [[0, 4], [5, 14], [0, 18], [-5, 14]]);
+        for (const s of [-1, 1]) {
+          const hx = s * (70 + beat * 3), hy = 6 + Math.sin(t * 2.6 + s) * 12 - charge * 16;
+          disc(hx, hy, 13, c('#2c1858'));
+          for (let i = -1; i <= 1; i++) curve(c('#e8dcff'), [hx + i * 8 - 3, hy + 8], [[hx + i * 13, hy + 22, hx + i * 9 - s * 5, hy + 32], [hx + i * 9 + 3, hy + 18, hx + i * 8 + 4, hy + 7]]);
+          if (charge > 0) light(hx, hy, 14 + charge * 20, '#c05aff', charge);
+        }
+      } else if (id === 'lyra') { // the Storm Crow: broad ragged wings and lightning
+        for (const s of [-1, 1]) {
+          const lift = flap * 24;
+          for (const [col, k] of [['#171a3c', 1], ['#2c3470', 0.78], ['#4754a8', 0.52]]) {
+            const tip = [s * 108 * k, -34 * k - lift * k];
+            curve(c(col), [s * 16, -16], [[s * 60 * k, -58 * k - lift * k, ...tip], [s * 92 * k, -10 - lift * 0.5, s * 94 * k, 8 - lift * 0.4],
+              [s * 78 * k, 0, s * 72 * k, 26 - lift * 0.25], [s * 58 * k, 12, s * 46 * k, 36], [s * 34 * k, 20, s * 14, 22]]);
+          }
+        }
+        for (const s of [-1, 0, 1]) curve(c('#1d2250'), [s * 8 - 7, 28], [[s * 22 - 8, 52, s * 30, 72 + flap * 4], [s * 14 + 8, 50, s * 8 + 7, 28]]);
+        oval(0, 8, 27, 34, c('#232a5e')); oval(0, 16, 15, 22, c('#3a4490'));
+        for (let i = 0; i < 3; i++) line(c('#7a88d8'), 1.6, [[-9, 6 + i * 11], [0, 12 + i * 11], [9, 6 + i * 11]]);
+        disc(0, -26, 22, c('#2a3270'));
+        for (const [dx, h] of [[-12, 20], [0, 32], [12, 24]]) poly(c('#5a68c8'), [[dx - 6, -42], [dx + 5 + Math.sin(t * 6 + dx) * 3, -46 - h], [dx + 6, -42]]);
+        eye(-10, -30, 5, '#7ae8ff', 0.4); eye(10, -30, 5, '#7ae8ff', -0.4);
+        poly(c('#ffb72a'), [[-10, -21], [0, -25], [10, -21], [3, -4], [0, 4 + charge * 4], [-3, -4]]); line('#a86a00', 1.2, [[-7, -17], [0, -14], [7, -17]]);
+        for (const s of [-1, 1]) {
+          line(c('#ffb72a'), 3, [[s * 9, 38], [s * 13, 50]]);
+          for (const d of [-5, 0, 5]) line(c('#ffb72a'), 2, [[s * 13, 50], [s * 13 + d, 57]]);
+          if (Math.sin(t * 9 + s * 2) > 0.6 - charge) line('#dff6ff', 2.5, [[s * 58, -34], [s * 70, -6], [s * 58, -4], [s * 76, 34]]);
+        }
+      } else { // the Old Owl: a great horned grandfather of the woods
+        for (const s of [-1, 1]) {
+          const lift = flap * 20;
+          for (let i = 6; i >= 0; i--) {
+            const len = 92 - i * 7, a = -0.34 + i * 0.2 - (lift / 90);
+            const ex = s * (22 + Math.cos(a) * len * 0.92), ey = -6 + Math.sin(a) * len * 0.8;
+            curve(c(i % 2 ? '#7a4a26' : '#94602f'), [s * 18, -18], [[s * 50, ey - 18, ex, ey], [s * 46, ey + 14, s * 18, 14]]);
+            disc(ex - s * 6, ey, 3, c('#e8c48a'));
+          }
+        }
+        oval(0, 6, 38, 46, c('#8a5830')); oval(0, 18, 26, 31, c('#f0d6a4'));
+        for (let row = 0; row < 4; row++) for (let i = -1; i <= 1; i++) line(c('#a87640'), 2.2, [[i * 13 - 5 + (row % 2) * 4, 2 + row * 11], [i * 13 + (row % 2) * 4, 8 + row * 11], [i * 13 + 5 + (row % 2) * 4, 2 + row * 11]]);
+        curve(c('#6a3f20'), [-34, -34], [[-52, -66, -46, -76], [-20, -62, 0, -50], [20, -62, 46, -76], [52, -66, 34, -34], [0, -4, -34, -34]]);
+        for (const s of [-1, 1]) {
+          disc(s * 16, -30, 18, c('#fff0d0')); disc(s * 16, -30, 14, c('#e8b86a'));
+          light(s * 16, -30, 26, '#ffb01f', 0.8); disc(s * 16, -30, 10, c('#ffc21f')); disc(s * 16, -30, 5 - charge * 2, '#1a0c04'); disc(s * 16 - 3, -33, 2.2, '#fff');
+          line(c('#4a2a12'), 5, [[s * 34, -52], [s * 4, -40]]); // stern brows
+          line(c('#f0e0c0'), 4, [[s * 7, -12], [s * 20, -3 + beat * 2], [s * 26, 12 + beat * 3]]); // whiskery beard
+          for (const d of [-7, 0, 7]) line(c('#e8a020'), 3.5, [[s * 16, 48], [s * 16 + d, 58]]);
+        }
+        poly(c('#e8901a'), [[-8, -20], [8, -20], [0, 0 + charge * 5]]); poly('#ffc860', [[-4, -19], [1, -19], [-1, -8]]);
+        line('#6a4020', 7, [[-52, 58], [52, 58]]); oval(46, 52, 9, 5, '#8aa83a', -0.5);
+      }
+      if (charge > 0) { g.globalAlpha = charge; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, 105 - charge * 55, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+      g.restore();
     }
 
-    function hazard(id, h, x, y, clock) {
-      if (h.kind === 'orb') {
-        const c = id === 'pip' ? '#c05aff' : id === 'lyra' ? '#5ac8ff' : '#ffb02a';
-        light(x, y, 26, c, 0.95); disc(x, y, h.r, c); disc(x, y, h.r * 0.5, '#fff');
-        return;
+    const SPELL = { pip: ['#c05aff', '#ff4ad8', '#f4dcff'], lyra: ['#3ab4ff', '#7af4ff', '#eafcff'], nutmeg: ['#ff8a1a', '#ffd23a', '#fff4c8'] };
+
+    // A tapering, glowing streak behind anything that moves. (ux, uy) points the way it travels.
+    function tail(x, y, ux, uy, length, width, outer, inner, clock) {
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (const [col, w, len, a] of [[outer, width, length, 0.5], [inner, width * 0.5, length * 0.65, 0.8]]) {
+        const wob = Math.sin(clock * 28 + x * 0.05) * w * 0.35;
+        g.globalAlpha = a;
+        poly(col, [[x - uy * w, y + ux * w], [x - ux * len - uy * wob, y - uy * len + ux * wob], [x + uy * w, y - ux * w]]);
       }
-      const spin = clock * (h.kind === 'roller' ? 9 * Math.sign(h.vx) : 4);
-      g.save(); g.translate(x, y); g.rotate(spin);
-      if (id === 'lyra') { // hailstones
-        light(0, 0, 24, '#9ad8ff', 0.7);
-        poly('#cfeeff', Array.from({ length: 12 }, (_, i) => [Math.cos(i / 12 * TAU) * h.r * (i % 2 ? 0.7 : 1.15), Math.sin(i / 12 * TAU) * h.r * (i % 2 ? 0.7 : 1.15)]));
-      } else if (id === 'nutmeg') { // pine cones
-        oval(0, 0, h.r, h.r * 1.05, '#6a4020');
-        for (let i = 0; i < 7; i++) disc(Math.cos(i) * h.r * 0.55, Math.sin(i * 1.7) * h.r * 0.6, 3, '#a87038');
-      } else { // fallen masonry
-        poly('#6a5a90', [[-h.r, -h.r * 0.4], [-h.r * 0.3, -h.r], [h.r * 0.9, -h.r * 0.6], [h.r, h.r * 0.5], [0, h.r], [-h.r * 0.8, h.r * 0.6]]);
-        line('#2c2048', 1.5, [[-4, -6], [1, 0], [-3, 7]]);
+      g.globalAlpha = 1;
+      for (let i = 0; i < 9; i++) { // sparks shed along the way
+        const k = (clock * 2.6 + i / 9) % 1, side = Math.sin(i * 7.3 + clock * 3) * width * (0.5 + k);
+        g.globalAlpha = 1 - k; disc(x - ux * length * k * 1.2 - uy * side, y - uy * length * k * 1.2 + ux * side, 2.6 * (1 - k) + 0.6, i % 2 ? inner : outer);
       }
       g.restore();
     }
 
-    function shot(id, x, y, clock) {
-      if (id === 'pip') { light(x, y, 20, '#ffcf5a', 1); disc(x, y, 5, '#ffe9a0'); }
-      else if (id === 'lyra') {
-        light(x, y, 20, '#ff9ae0', 1);
-        oval(x - 3, y + 4, 5, 3.8, '#fff', -0.4); line('#fff', 2, [[x + 1, y + 3], [x + 1, y - 9], [x + 7, y - 6]]);
-      } else {
-        light(x, y, 16, '#ffd06a', 0.9);
-        g.save(); g.translate(x, y); g.rotate(clock * 14); oval(0, 1, 4.5, 6, '#c9902a'); oval(0, -3.5, 5.2, 3, '#7a4a20'); g.restore();
+    function hazard(id, h, x, y, clock) {
+      const [main, hot, pale] = SPELL[id];
+      const speed = Math.hypot(h.vx, h.vy) || 1, ux = h.vx / speed, uy = -h.vy / speed; // screen y points down
+      if (h.kind === 'orb') { // a comet with orbiting shards
+        tail(x, y, ux, uy, 62, h.r, main, hot, clock);
+        light(x, y, 34, main, 1);
+        g.lineWidth = 2; g.strokeStyle = pale;
+        for (const [r, dir] of [[h.r + 5, 1], [h.r + 8, -1]]) { g.beginPath(); g.arc(x, y, r, clock * 9 * dir, clock * 9 * dir + 2.1); g.stroke(); }
+        disc(x, y, h.r, main); disc(x, y, h.r * 0.68, hot); disc(x, y, h.r * 0.36, '#fff');
+        for (let i = 0; i < 3; i++) { const a = -clock * 7 + i * TAU / 3; disc(x + Math.cos(a) * 17, y + Math.sin(a) * 17, 2.2, pale); }
+        return;
       }
+      if (h.kind === 'rock') tail(x, y - 4, 0, 1, 90, h.r, id === 'lyra' ? '#5ac8ff' : '#ff5a1a', id === 'lyra' ? '#e8fbff' : '#ffd23a', clock);
+      else { // a roller: flames behind, sparks where it grinds the floor
+        tail(x, y, ux, 0, 66, h.r * 0.9, main, hot, clock);
+        for (let i = 0; i < 8; i++) {
+          const k = (clock * 3.4 + i / 8) % 1;
+          line(i % 2 ? '#fff6c0' : hot, 2 * (1 - k), [[x - ux * (6 + k * 34), y + 13 - Math.sin(k * Math.PI) * (7 + i)], [x - ux * (12 + k * 38), y + 13 - Math.sin(k * Math.PI) * (5 + i)]]);
+        }
+      }
+      light(x, y, 30, main, 0.85);
+      g.save(); g.translate(x, y); g.rotate(clock * (h.kind === 'roller' ? 11 * Math.sign(h.vx) : 5));
+      const spikes = (n, outer, inner, col) => poly(col, Array.from({ length: n * 2 }, (_, i) => [Math.cos(i * Math.PI / n) * (i % 2 ? inner : outer), Math.sin(i * Math.PI / n) * (i % 2 ? inner : outer)]));
+      if (id === 'lyra') { // ice crystals
+        spikes(6, h.r * 1.45, h.r * 0.6, '#5ab8ff'); spikes(6, h.r * 1.05, h.r * 0.55, '#d8f6ff'); disc(0, 0, h.r * 0.32, '#fff');
+      } else if (id === 'nutmeg') { // burning pine cones
+        oval(0, 0, h.r, h.r * 1.15, '#5a3416');
+        for (let row = -1; row <= 1; row++) for (let i = -1; i <= 1; i++) poly(row < 0 ? '#c8883a' : '#a86a2c', [[i * 7 - 4, row * 7 - 2], [i * 7 + 4, row * 7 - 2], [i * 7, row * 7 + 5]]);
+        disc(-3, -4, 2, '#ffd88a');
+      } else { // masonry burning with night fire
+        spikes(5, h.r * 1.25, h.r * 0.85, '#4a3a70'); spikes(5, h.r * 0.9, h.r * 0.65, '#7a68a8');
+        line('#ff4ad8', 2, [[-7, -5], [-1, 0], [-4, 8]]); line('#ffb0f0', 1.2, [[-1, 0], [7, -3], [9, 4]]);
+      }
+      g.restore();
     }
 
-    return { background, walls, platform, hero, flow, boss, hazard, shot, reset() { trail = null; } };
+    // Where the next one will come from: a marked target on the ground, or a charging portal.
+    function warning(id, h, x, y, floorY, clock) {
+      const [main, hot] = SPELL[id], pulse = 0.5 + 0.5 * Math.sin(clock * 18);
+      g.save();
+      if (h.kind === 'rock') {
+        const beam = g.createLinearGradient(0, floorY - 520, 0, floorY);
+        beam.addColorStop(0, '#ff2a4a00'); beam.addColorStop(1, '#ff2a4a');
+        g.globalAlpha = 0.16 + pulse * 0.14; g.fillStyle = beam; g.fillRect(x - h.r, floorY - 520, h.r * 2, 520);
+        g.globalAlpha = 0.9; g.strokeStyle = '#ff3a5a'; g.lineWidth = 2.5;
+        for (const r of [22, 10 + ((clock * 30) % 14)]) { g.beginPath(); g.ellipse(x, floorY, r, r * 0.3, 0, 0, TAU); g.stroke(); }
+        light(x, floorY, 30, '#ff2a4a', pulse);
+        g.globalAlpha = 0.6 + pulse * 0.4;
+        for (let i = 0; i < 2; i++) { const cy = floorY - 56 + i * 12 + ((clock * 40) % 12); line('#ff6a7a', 3.5, [[x - 9, cy], [x, cy + 8], [x + 9, cy]]); }
+      } else { // the roller gathers in a spinning portal
+        light(x, y, 44, main, 0.5 + pulse * 0.5);
+        g.strokeStyle = hot; g.lineWidth = 3;
+        for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(x, y, 7 + i * 6, clock * (9 - i * 2) + i * 2, clock * (9 - i * 2) + i * 2 + 3.6); g.stroke(); }
+        const way = Math.sign(h.vx);
+        for (let i = 0; i < 3; i++) { g.globalAlpha = 0.3 + 0.7 * ((clock * 3 - i * 0.25) % 1 + 1) % 1; const ax = x + way * (26 + i * 16); line('#ff6a7a', 3.5, [[ax - way * 5, y - 8], [ax + way * 4, y], [ax - way * 5, y + 8]]); }
+      }
+      g.restore();
+    }
+
+    function shot(id, x, y, clock, ux = 0, uy = -1) {
+      const [main, hot] = id === 'pip' ? ['#ff9a2a', '#ffe27a'] : id === 'lyra' ? ['#ff6ad0', '#ffd0f0'] : ['#e8a020', '#fff0a0'];
+      tail(x, y, ux, uy, 44, 5.5, main, hot, clock);
+      light(x, y, 24, main, 1);
+      if (id === 'pip') { disc(x, y, 5.5, hot); disc(x, y, 2.8, '#fff'); }
+      else if (id === 'lyra') { oval(x - 3, y + 4, 5.5, 4, '#fff', -0.4); line('#fff', 2.2, [[x + 1.5, y + 3], [x + 1.5, y - 10], [x + 8, y - 6]]); }
+      else { g.save(); g.translate(x, y); g.rotate(clock * 14); oval(0, 1, 5, 6.5, '#d89a30'); oval(0, -3.8, 5.8, 3.2, '#7a4a20'); g.restore(); }
+    }
+
+    return { background, walls, platform, hero, flow, boss, hazard, warning, shot, SPELL, reset() { trails = {}; } };
   }
 
   root.WORLDS = WORLDS;

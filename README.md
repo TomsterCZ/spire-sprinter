@@ -2,15 +2,15 @@
 
 An endless tower-climbing game for macOS and the browser. Run to build speed, turn speed into height, chain the floors and stay ahead of the dark.
 
-**[Screens, stories and the playable game](https://tomstercz.github.io/spire-sprinter/)**
+**[Download for Mac](https://tomstercz.github.io/spire-sprinter/)**
 
 ## The game
 
-- Three climbers with their own jump physics, music and world: Pip the lamplighter, Lyra the harp maiden and Nutmeg the squirrel
+- Three climbers who take turns every 200 floors, each with their own jump physics, music and world: Pip the lightbearer, Lyra the harp maiden and Nutmeg the squirrel. Clear all three worlds and they climb on together, hand in hand
 - Momentum jumping, wall bounces, unlimited air jumps, fast fall, and a jump that grows with a clean combo
 - Lion-head coins in bronze, silver and gold, five kinds of gems, and magic chests that burst when you land on them (the locked ones need a key)
 - Collect three magic berries for a 100-floor flight, or save six for a 300-floor mega flight
-- A boss every 2000 floors (press `B` on the select screen to practise)
+- A boss every 1000 floors (press `B` on the title screen to practise)
 
 ## Keys
 
@@ -43,4 +43,4 @@ No dependencies and no asset files: the graphics are drawn in code and the music
 | `js/art.js`, `js/render.js` | Worlds, heroes, bosses, effects and screens |
 | `js/music.js` | Tunes and sound effects |
 | `app/` | The small Swift window around the game, and the icon |
-| `docs/` | The overview page |
+| `docs/` | The download page |

@@ -47,7 +47,7 @@
     const g = canvas.getContext('2d');
     let scale = 1, offX = 0, full = W;
     let particles = [], popups = [], ghosts = [];
-    let who = 'pip', bossHurt = 0, cards = [];
+    let who = 'pip', together = false, bossHurt = 0, cards = [];
     let shake = 0, squash = 0, spin = 0, spinDir = 1, clock = 0, banner = null, lastTheme = 0;
     // zoom: 1 = normal, smaller = pulled back. vt..vb is the visible height in view units.
     let zoom = 1, rush = 0, flash = 0, rings = [], vt = 0, vb = H;
@@ -158,7 +158,24 @@
       if (e.type === 'slowing') flash = Math.max(flash, 0.25);
       if (e.type === 'boostEnd') { rings.push({ x: p.x, y: p.y + 14, t: 0.5, life: 0.5, r: 150, color: '#ffd35a' }); burst(p.x, p.y + 14, 44, '#ffd35a', 220, 0.8); }
       if (e.type === 'bossStart') { flash = 0.5; shake = 14; popup(th.boss, WIDTH / 2, game.boss.floorY + 320, 34, '#ff6a7a', 2.6);  }
-      if (e.type === 'bossHit') { bossHurt = 0.15; burst(e.x, e.y, 14, '#ffd35a', 160, 0.45); }
+      if (e.type === 'bossHit') {
+        bossHurt = 0.15; shake = Math.max(shake, 3);
+        burst(e.x, e.y, 22, '#ffd35a', 220, 0.5); burst(e.x, e.y, 8, '#fff', 120, 0.35);
+        rings.push({ x: e.x, y: e.y, t: 0.25, life: 0.25, r: 34, color: '#fff3b0' });
+        popup('-1', e.x + (Math.random() - 0.5) * 30, e.y + 20, 15, '#ffe27a', 0.5);
+      }
+      if (e.type === 'shot') { burst(p.x, p.y + 18, 8, WORLDS[who].top, 110, 0.3); rings.push({ x: p.x, y: p.y + 16, t: 0.18, life: 0.18, r: 22, color: '#fff' }); }
+      if (e.type === 'throw' && game.boss) { // the boss flares as it lets fly
+        const [main, hot] = art.SPELL[who];
+        rings.push({ x: game.boss.x, y: game.boss.y, t: 0.4, life: 0.4, r: 120, color: hot });
+        burst(game.boss.x, game.boss.y - 10, 26, main, 250, 0.55); shake = Math.max(shake, 4);
+      }
+      if (e.type === 'smash') { // something hits the floor and bursts
+        const [main, hot, pale] = art.SPELL[who];
+        burst(e.x, e.y, 22, hot, 200, 0.55, 110); burst(e.x, e.y, 12, pale, 110, 0.5, 70);
+        rings.push({ x: e.x, y: e.y, t: 0.35, life: 0.35, r: 52, color: main });
+        shake = Math.max(shake, 5);
+      }
       if (e.type === 'hurt') { flash = 0.45; shake = 14; burst(e.x, e.y, 30, '#ff5a6a', 200, 0.6); }
       if (e.type === 'bossDown') {
         flash = 1; shake = 22;
@@ -185,7 +202,24 @@
       if (e.type === 'die') shake = 14;
     }
 
-    function reset() { particles = []; popups = []; ghosts = []; art.reset(); shake = squash = spin = rush = flash = 0; zoom = zoomPrev = 1; warp = 0; rings = []; pops = {}; order = []; banner = null; lastTheme = 0; }
+    const TRIO_WORLD = info('trio').world;
+    // Left, middle, right: how the three line up when they hold hands.
+    const LINE = [['lyra', -21], ['pip', 0], ['nutmeg', 21]];
+    function hands(y) {
+      for (const [from, to] of [[-16, -6], [6, 16]]) {
+        g.strokeStyle = '#ffdcc2'; g.lineWidth = 3; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(from, y); g.quadraticCurveTo((from + to) / 2, y + 4, to, y); g.stroke();
+      }
+    }
+    function change(id, game) {
+      art.reset();
+      together = id === 'trio';
+      who = together ? TRIO_WORLD : id; flash = 0.8;
+      lastTheme = Math.floor(game.highest / 50) % 4;
+      popups = []; banner = null;
+    }
+
+    function reset() { particles = []; popups = []; ghosts = []; art.reset(); together = false; shake = squash = spin = rush = flash = 0; zoom = zoomPrev = 1; warp = 0; rings = []; pops = {}; order = []; banner = null; lastTheme = 0; }
 
     function update(dt, game) {
       clock += dt;
@@ -238,7 +272,8 @@
 
     // ---- the climber ----
     function hero(x, y, p, game) {
-      art.flow(who, x, y, p, clock, !!game.boost);
+      if (together) for (const [id, dx] of LINE) art.flow(id, x + dx, y, p, clock, !!game.boost);
+      else art.flow(who, x, y, p, clock, !!game.boost);
       if (game.boost) light(x, y - 14, 70 + Math.sin(clock * 24) * 8, '#ff5fb0', 0.9);
       if (who === 'pip') light(x + p.face * 12, y - 10, 46, '#ffcf5a', 0.75);
       else light(x, y - 14, 34, WORLDS[who].glow, 0.35);
@@ -258,7 +293,12 @@
         g.scale(1 + squash * 0.7, 1 - squash * 0.7);
         if (p.grounded) g.transform(1, 0, -p.vx / 2600, 1, 0, 0); // lean into the run
       }
-      art.hero(who, f, { stride: running ? Math.sin(p.x / 10) : 0, tuck: p.grounded ? 0 : p.vy > 0 ? 3 : 1, grounded: p.grounded, clock });
+      const pose = { stride: running ? Math.sin(p.x / 10) : 0, tuck: p.grounded ? 0 : p.vy > 0 ? 3 : 1, grounded: p.grounded, clock };
+      if (!together) art.hero(who, f, pose);
+      else {
+        for (const [id, dx] of LINE) { g.save(); g.translate(dx, 0); art.hero(id, f, pose); g.restore(); }
+        hands(-14);
+      }
       g.restore();
     }
 
@@ -540,7 +580,7 @@
         text(WORLDS[who].boss, W / 2, 58, 15, '#fff');
         g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(100, 70, W - 200, 10, 5); g.fill();
         g.fillStyle = '#ff4a5a'; g.beginPath(); g.roundRect(102, 72, Math.max(0, (W - 204) * b.hp / b.max), 6, 3); g.fill();
-        for (let i = 0; i < Sim.HEARTS; i++) {
+        for (let i = 0; i < b.full; i++) {
           const x = 52 + i * 26, y = H - 24;
           g.fillStyle = i < b.hearts ? '#ff4a6a' : '#3a2a40';
           g.beginPath(); g.moveTo(x, y + 9); g.bezierCurveTo(x - 16, y - 2, x - 9, y - 14, x, y - 5); g.bezierCurveTo(x + 9, y - 14, x + 16, y - 2, x, y + 9); g.fill();
@@ -552,19 +592,16 @@
     function fight(game, sy) {
       const b = game.boss;
       if (!b) return;
-      art.boss(who, WALL + b.x, sy(b.y), b.t, bossHurt);
+      // the boss gathers light just before it attacks
+      art.boss(who, WALL + b.x, sy(b.y), b.t, bossHurt, 1 - b.hp / b.max, b.t > 1.8 ? Math.max(0, 1 - b.next / 0.55) : 0);
       for (const h of b.hazards) {
-        if (h.warn > 0) { // show where it is coming from
-          const x = WALL + h.x, y = h.kind === 'rock' ? sy(b.floorY + 8) : sy(h.y);
-          g.globalAlpha = 0.45 + 0.45 * Math.sin(clock * 22);
-          if (h.kind === 'rock') { g.fillStyle = '#ff4a5a'; g.fillRect(x - 1, sy(b.floorY + 560), 2, 560); }
-          light(x, y, 22, '#ff2a3a', 1); text('!', x, y - 12, 20, '#ff5a6a');
-          g.globalAlpha = 1;
-          continue;
-        }
-        art.hazard(who, h, WALL + h.x, sy(h.y), clock);
+        if (h.warn > 0) art.warning(who, h, WALL + h.x, sy(h.y), sy(b.floorY), clock);
+        else art.hazard(who, h, WALL + h.x, sy(h.y), clock);
       }
-      for (const q of b.shots) art.shot(who, WALL + q.x, sy(q.y), clock);
+      for (const q of b.shots) {
+        const v = Math.hypot(q.vx, q.vy) || 1;
+        art.shot(who, WALL + q.x, sy(q.y), clock, q.vx / v, -q.vy / v);
+      }
     }
 
     // ---- choose your climber ----
@@ -574,70 +611,72 @@
       g.fill();
     }
 
-    function select(chosen, best) {
-      g.fillStyle = '#0c061c40'; g.fillRect(-offX / scale, 0, full, H);
-      light(W / 2, 70, 230, '#ffb05a', 0.4);
+    // The opening picture: the three climbers together and one button.
+    function title(best) {
+      light(W / 2, 110, 250, '#ffb05a', 0.4);
       const bob = Math.sin(clock * 2) * 3;
-      text('SPIRE', W / 2, 46 + bob, 54, '#ffd35a');
-      text('SPRINTER', W / 2, 92 + bob, 32, '#ff8a5a');
-      for (let i = 0; i < 14; i++) { g.globalAlpha = Math.max(0, Math.sin(clock * 2.5 + i * 1.7)); star(40 + hash(i, 31) * (W - 80), 22 + hash(i, 32) * 100, 4, '#fff6c8'); }
+      text('SPIRE', W / 2, 90 + bob, 92, '#ffd35a');
+      text('SPRINTER', W / 2, 166 + bob, 54, '#ff8a5a');
+      for (let i = 0; i < 18; i++) { g.globalAlpha = Math.max(0, Math.sin(clock * 2.5 + i * 1.7)); star(30 + hash(i, 31) * (W - 60), 30 + hash(i, 32) * 210, 5, '#fff6c8'); }
       g.globalAlpha = 1;
-      cards = Object.entries(CHARACTERS).map(([id, c], i) => {
-        const on = id === chosen, w = on ? 170 : 140, h = on ? 404 : 366;
-        const order = Object.keys(CHARACTERS), sel = order.indexOf(chosen);
-        // the chosen card is wider, so the others step aside
-        const x = 9 + i * 146 + (i > sel ? 30 : 0), y = on ? 132 : 152;
-        const [top, , mid, low] = WORLDS[id].sky;
-        const fill = g.createLinearGradient(0, y, 0, y + h);
-        fill.addColorStop(0, top); fill.addColorStop(0.42, mid); fill.addColorStop(0.62, low); fill.addColorStop(0.63, '#1c1036'); fill.addColorStop(1, '#120a28');
-        g.save();
-        if (on) { g.shadowColor = WORLDS[id].glow; g.shadowBlur = 36; }
-        g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, 20); g.fill();
+      [['lyra', 108, 392, 3], ['nutmeg', 374, 392, 3], ['pip', W / 2, 420, 4]].forEach(([id, x, floor, size], i) => {
+        const hop = Math.abs(Math.sin(clock * 2.6 + i * 2)) * 12;
+        light(x, floor - 50, 90, WORLDS[id].glow, 0.55);
+        oval(x, floor + 6, size * 15, size * 3.4, '#0007'); oval(x, floor + 2, size * 14, size * 3, WORLDS[id].top); oval(x, floor, size * 12, size * 2.2, '#ffffff66');
+        g.save(); g.translate(x, floor - hop); g.scale(size, size);
+        art.reset(); art.flow(id, 0, 0, { x: 0, y: 0, vx: 0, vy: 0, face: 1 }, clock, false); art.hero(id, 1, { grounded: hop < 3, tuck: hop < 3 ? 0 : 2, clock });
         g.restore();
-        const cx = x + w / 2, floor = y + h * 0.54, hop = on ? Math.abs(Math.sin(clock * 3.2)) * (4 + c.stats.jump * 3) : 0;
-        g.save(); g.beginPath(); g.roundRect(x, y, w, h, 20); g.clip();
-        for (let n = 0; n < 16; n++) { g.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(clock * 1.5 + n)); star(x + hash(n, i + 40) * w, y + hash(i + 41, n) * h * 0.4, 1.8, '#fff'); }
-        g.globalAlpha = 1;
-        light(cx, floor - 50, on ? 100 : 70, WORLDS[id].glow, on ? 0.6 : 0.25);
-        oval(cx, floor + 6, 46, 11, '#0007'); oval(cx, floor + 2, 44, 10, WORLDS[id].top); oval(cx, floor, 38, 7, '#ffffff66');
-        const size = on ? 3.3 : 2.7;
-        g.save(); g.translate(cx, floor - hop); g.scale(size, size);
-        const pose = { x: 0, y: 0, vx: 0, vy: 0, face: 1 };
-        art.reset(); art.flow(id, 0, 0, pose, clock, false); art.hero(id, 1, { grounded: hop < 3, tuck: hop < 3 ? 0 : 2, clock });
-        g.restore();
-        if (!on) { g.fillStyle = '#10082055'; g.fillRect(x, y, w, h); }
-        g.restore();
-        g.strokeStyle = on ? '#ffd35a' : '#ffffff55'; g.lineWidth = on ? 4 : 1.5; g.beginPath(); g.roundRect(x, y, w, h, 20); g.stroke();
-        const base = y + h * 0.66;
-        text(c.name, cx, base, on ? 32 : 24, on ? '#ffd35a' : '#fff');
-        text(c.title, cx, base + 24, on ? 13 : 11, '#e8ddff');
-        Object.entries(c.stats).forEach(([k, v], row) => {
-          const ry = base + 50 + row * 19, left = cx - 62;
-          text(k.toUpperCase(), left, ry, 9, '#c9bfe0', 'left');
-          for (let n = 0; n < 5; n++) star(left + 52 + n * 16, ry, 6.5, n < v ? '#ffd35a' : '#ffffff26');
-        });
-        if (on) text(c.land, cx, y + h - 16, 12, '#ffe9b0');
-        return { id, x, y, w, h };
       });
       art.reset();
-      const pulse = 1 + Math.sin(clock * 4) * 0.03, bw = 190 * pulse, bh = 50 * pulse, bx = W / 2 - bw / 2, by = 566 - bh / 2;
-      light(W / 2, 566, 130, '#ffb01f', 0.5);
+      const pulse = 1 + Math.sin(clock * 4) * 0.03, bw = 220 * pulse, bh = 60 * pulse, bx = W / 2 - bw / 2, by = 530 - bh / 2;
+      light(W / 2, 530, 150, '#ffb01f', 0.55);
       const gold = g.createLinearGradient(0, by, 0, by + bh);
       gold.addColorStop(0, '#ffe89a'); gold.addColorStop(0.5, '#ffc23a'); gold.addColorStop(1, '#f0892a');
       g.fillStyle = gold; g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
-      g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 16, by + 5, bw - 32, bh * 0.28, bh * 0.14); g.fill();
-      text('CLIMB', W / 2, 567, 28, '#fff');
-      cards.push({ id: 'go', x: bx, y: by, w: bw, h: bh });
-      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}  ·  combo ${fmt(best.combo)}`, W / 2, 622, 12, '#fff');
+      g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 18, by + 6, bw - 36, bh * 0.26, bh * 0.13); g.fill();
+      text('CLIMB', W / 2, 532, 34, '#fff');
+      cards = [{ id: 'go', x: bx, y: by, w: bw, h: bh }];
+      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}`, W / 2, 604, 13, '#fff');
+    }
+
+    // Between worlds: the last one is cleared, and the story moves on.
+    function storyCard(told) {
+      const c = W / 2, hero = together ? info('trio') : CHARACTERS[who], fade = (from) => Math.max(0, Math.min(1, (told - from) * 2.5));
+      g.fillStyle = '#0a0614'; g.globalAlpha = Math.min(0.82, told * 3); g.fillRect(-offX / scale, 0, full, H);
+      g.globalAlpha = fade(0.1);
+      light(c, 190, 210, '#ffb01f', 0.6);
+      text(together ? 'ALL WORLDS CLEARED!' : 'WORLD CLEARED!', c, 190, together ? 36 : 44, '#ffd35a');
+      g.globalAlpha = fade(1);
+      text('Meanwhile, in ' + hero.land.replace('The', 'the') + '…', c, 270, 24, '#fff');
+      g.globalAlpha = fade(1.6);
+      light(c, 385, 90, WORLDS[who].glow, 0.7);
+      const still = { x: 0, y: 0, vx: 0, vy: 0, face: 1 };
+      art.reset();
+      if (together) { // all three leap for joy, hand in hand
+        const hop = Math.abs(Math.sin(clock * 3.4)) * 34;
+        g.save(); g.translate(c, 438 - hop * 0.7); g.scale(2.8, 2.8);
+        for (const [id, dx] of LINE) { art.flow(id, dx * 1.5, 0, still, clock, false); g.save(); g.translate(dx * 1.5, 0); art.hero(id, 1, { grounded: hop < 6, tuck: hop < 6 ? 0 : 3, clock }); g.restore(); }
+        for (const [from, to] of [[-19, -7], [7, 19]]) { g.strokeStyle = '#ffdcc2'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(from, -15); g.quadraticCurveTo((from + to) / 2, -10, to, -15); g.stroke(); }
+        g.restore();
+      } else {
+        g.save(); g.translate(c, 420); g.scale(3.4, 3.4);
+        art.flow(who, 0, 0, still, clock, false); art.hero(who, 1, { clock });
+        g.restore();
+      }
+      art.reset();
+      text(hero.name, c, 462, 30, '#ffd35a');
+      text(hero.title, c, 492, 15, '#e8ddff');
+      g.globalAlpha = 1;
     }
 
     function overlay(mode, game, best) {
+      if (mode === 'story') return;
       g.fillStyle = '#0a0614cc';
       g.fillRect(-offX / scale, 0, full, H);
       const c = W / 2;
       if (mode === 'pause') {
         text('PAUSED', c, 290, 48, '#fff');
-        text('P resume   ·   R restart   ·   C change climber', c, 345, 15, '#c9bfe0');
+        text('P resume   ·   R restart', c, 345, 15, '#c9bfe0');
         return;
       }
       text(game.boss ? WORLDS[who].boss + ' WINS' : 'THE DARK GOT YOU', c, 170, 28, '#ff7a4a');
@@ -653,19 +692,19 @@
       });
       if (!game.practice) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}  ·  combo ${fmt(best.combo)}`, c, 512, 13, '#c9bfe0');
       text('ENTER to climb again', c, 556, 22, '#fff');
-      text('C to change climber', c, 586, 13, '#c9bfe0');
     }
 
     // view = { game, mode, best, who, px, py, cam } with px/py/cam already interpolated
     function draw(view) {
-      const { game, mode, best, px, py, cam } = view;
-      who = view.who;
+      const { game, mode, best, px, py, cam, told } = view;
+      together = view.who === 'trio';
+      who = together ? TRIO_WORLD : view.who;
       vt = ANCHOR - ANCHOR / zoom - 20;
       vb = ANCHOR + (H - ANCHOR) / zoom + 20;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.setTransform(scale, 0, 0, scale, offX, 0);
       art.background(who, { left: -offX / scale, full, H, cam, clock, floor: game.highest });
-      if (mode === 'title') { select(who, best); return; }
+      if (mode === 'title') { title(best); return; }
       g.save();
       if (shake > 0.3) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
       g.translate(W / 2, ANCHOR); g.scale(zoom, zoom); g.translate(-W / 2, -ANCHOR);
@@ -737,7 +776,8 @@
       }
       if (banner) { g.globalAlpha = Math.min(1, banner.t); text(banner.str, W / 2, 110, 24, '#fff'); g.globalAlpha = 1; }
       hud(game);
-      if (mode !== 'play') overlay(mode, game, best);
+      if (mode === 'story') storyCard(told);
+      else if (mode !== 'play') overlay(mode, game, best);
     }
 
     // Which card is under this point of the window (CSS pixels)?
@@ -747,7 +787,7 @@
       return cards.find((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h)?.id;
     }
 
-    return { draw, update, event, reset, hit };
+    return { draw, update, event, reset, hit, change };
   }
 
   root.createRenderer = createRenderer;

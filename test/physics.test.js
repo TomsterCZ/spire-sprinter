@@ -87,7 +87,7 @@ test('max fall speed never tunnels through a platform', () => {
 
 // Can a careful player always get up one floor at a time? Try standing
 // jumps (no run-up) from spots along each floor, steering toward the next one.
-for (const [id, hero] of Object.entries(CHARACTERS)) test(`${id}: every floor is reachable from the one below (5 towers, 300 floors)`, () => {
+for (const [id, hero] of [...Object.entries(CHARACTERS), ['trio', CHARACTERS.TRIO]]) test(`${id}: every floor is reachable from the one below (5 towers, 300 floors)`, () => {
   for (let seed = 1; seed <= 5; seed++) {
     let g = Sim.createGame(seed, { ...Sim.DEFAULTS, ...hero.params });
     for (let n = 1; n <= 300; n = g.player.floor + 1) {
@@ -258,6 +258,10 @@ test('soundtrack bars are all the same length', () => {
   assert.ok([...MELODY, ...BASS].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
 });
 
+test('the heroes take turns every 200 floors, then climb together', () => {
+  assert.deepStrictEqual([0, 199, 200, 400, 600, 2000].map(CHARACTERS.heroFor), ['pip', 'pip', 'lyra', 'nutmeg', 'trio', 'trio']);
+});
+
 test('each hero moves differently', () => {
   const hop = (id) => {
     const g = openAir();
@@ -278,15 +282,15 @@ test('the other two tunes have whole bars', () => {
   assert.ok([...WALTZ, ...JINGLE].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
 });
 
-test('the climb stops at floor 2000 for the boss, even from a berry flight', () => {
+test('the climb stops at floor 1000 for the boss, even from a berry flight', () => {
   const g = Sim.createGame(2);
-  Sim.ensurePlatforms(g, 1950 * Sim.FLOOR_GAP);
-  Object.assign(g.player, { x: 200, y: 1950 * Sim.FLOOR_GAP, floor: 1950, grounded: true });
-  g.highest = g.lastLanded = 1950; g.camY = g.player.y - 100; g.berries = 3;
+  Sim.ensurePlatforms(g, 950 * Sim.FLOOR_GAP);
+  Object.assign(g.player, { x: 200, y: 950 * Sim.FLOOR_GAP, floor: 950, grounded: true });
+  g.highest = g.lastLanded = 950; g.camY = g.player.y - 100; g.berries = 3;
   Sim.step(g, berry);
   for (let i = 0; i < 900 && !g.boss; i++) Sim.step(g, idle);
   assert.ok(g.boss);
-  assert.strictEqual(g.boss.floorY, 2000 * Sim.FLOOR_GAP);
+  assert.strictEqual(g.boss.floorY, 1000 * Sim.FLOOR_GAP);
 });
 
 test('boss: shooting wins, standing still loses', () => {

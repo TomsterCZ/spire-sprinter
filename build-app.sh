@@ -5,7 +5,11 @@ cd "$(dirname "$0")"
 APP="Spire Sprinter.app"
 TMP=$(mktemp -d)
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web/js"
-swiftc -O app/main.swift -o "$APP/Contents/MacOS/SpireSprinter"
+# Universal binary, so the download runs on Apple Silicon and Intel Macs from macOS 13.
+for arch in arm64 x86_64; do
+  swiftc -O -target $arch-apple-macos13.0 app/main.swift -o "$TMP/SpireSprinter-$arch"
+done
+lipo -create "$TMP/SpireSprinter-arm64" "$TMP/SpireSprinter-x86_64" -output "$APP/Contents/MacOS/SpireSprinter"
 cp index.html "$APP/Contents/Resources/web/"
 cp js/*.js "$APP/Contents/Resources/web/js/"
 swiftc app/icon.swift -o "$TMP/icon"
@@ -25,7 +29,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>SpireSprinter</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.arcade-games</string>

@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node --test
-      - run: cp -R docs site && mkdir site/play && cp -R index.html js site/play/
+      - run: cp -R docs site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
