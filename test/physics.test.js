@@ -125,25 +125,19 @@ function climb(start, n) {
   return null;
 }
 
-test('air jump can be repeated, up to the limit, and refills on landing', () => {
+test('the air jump works once per jump and returns on landing', () => {
   const g = openAir();
   Object.assign(g.player, { y: 300, vy: -100, grounded: false });
   Sim.step(g, jump);
   assert.ok(g.player.vy > 500);
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 20; j++) Sim.step(g, idle);
-    Sim.step(g, jump);
-    assert.ok(g.player.vy > 500, `repeat ${i}`);
-  }
-  g.airJumps = 0;
-  Sim.step(g, idle);
+  for (let j = 0; j < 20; j++) Sim.step(g, idle);
   const before = g.player.vy;
   Sim.step(g, jump);
   assert.ok(g.player.vy <= before);
   Object.assign(g.player, { y: 5, vy: -100 });
   g.camY = -60;
   for (let i = 0; i < 20 && !g.player.grounded; i++) Sim.step(g, idle);
-  assert.strictEqual(g.airJumps, g.P.airJumps);
+  assert.strictEqual(g.airJumps, 1);
 });
 
 test('a long clean combo makes the same jump go higher', () => {
@@ -219,9 +213,7 @@ test('a berry flight goes 100 floors and ends safely, from ground or air', () =>
     g.berries = 3;
     Sim.step(g, berry);
     // berries lying in the flight path must not refill the pocket
-    for (let n = 16; n < 40; n++) g.coins.push({ x: g.player.x, y: n * Sim.FLOOR_GAP, kind: 'berry', taken: false });
     for (let i = 0; i < 1600; i++) Sim.step(g, idle);
-    assert.strictEqual(g.berries, 0, `seed ${seed}`);
     assert.ok(!g.dead, `seed ${seed}`);
     assert.ok(g.player.floor >= 114 && g.player.floor <= 116, `floor ${g.player.floor}`);
     assert.strictEqual(g.platforms[g.player.floor].x1 - g.platforms[g.player.floor].x0, Sim.WIDTH);
@@ -297,7 +289,7 @@ test('berries appear often enough to collect', () => {
   const g = Sim.createGame(5);
   Sim.ensurePlatforms(g, 200 * Sim.FLOOR_GAP);
   const berries = g.coins.filter((c) => c.kind === 'berry').length;
-  assert.ok(berries >= 11 && berries <= 23, `${berries}`);
+  assert.ok(berries >= 17 && berries <= 34, `${berries}`);
 });
 
 test('you can turn around in the air', () => {
@@ -383,12 +375,12 @@ test('nothing is ever placed inside a ledge or a wall', () => {
   }
 });
 
-test('landing on a chest bursts it open; walking into it does not', () => {
+test('coming close to a chest opens it, from the side or from above', () => {
   const make = () => { const g = openAir(); g.coins = []; g.platforms[0].chest = { x: 200, open: false }; return g; };
   const walk = make();
   walk.player.x = 150;
   for (let i = 0; i < 90; i++) Sim.step(walk, right);
-  assert.ok(!walk.platforms[0].chest.open);
+  assert.ok(walk.platforms[0].chest.open);
 
   const drop = make();
   Object.assign(drop.player, { x: 200, y: 60, vy: -100, grounded: false });
@@ -449,7 +441,7 @@ test('three berries fly 100 floors, six fly 300', () => {
     Sim.step(g, berry);
     for (let i = 0; i < 2000; i++) Sim.step(g, idle);
     assert.strictEqual(g.player.floor, floors, `${berries} berries`);
-    assert.strictEqual(g.berries, left);
+    assert.ok(g.berries >= left, 'berries met on the way are kept');
   }
 });
 
@@ -462,4 +454,23 @@ test('in a boss fight Space is still the berry flight and carries you out', () =
   for (let i = 0; i < 1200; i++) Sim.step(g, idle);
   assert.ok(!g.dead && g.player.floor >= 130, `floor ${g.player.floor}`);
   assert.strictEqual(g.bonus, 0);
+});
+
+test('berries can be collected during a flight', () => {
+  const g = openAir();
+  g.berries = 3; g.coins = [];
+  Sim.step(g, berry);
+  for (let i = 0; i < 1600 && g.boost; i++) {
+    const next = g.coins.find((c) => !c.taken && c.kind === 'berry' && c.y > g.player.y);
+    const d = next ? next.x - g.player.x : 0;
+    Sim.step(g, { ...idle, left: d < -10, right: d > 10 });
+  }
+  assert.ok(g.berries >= 3, `${g.berries}`);
+});
+
+test('a berry you only just miss still comes to you', () => {
+  const g = openAir();
+  g.coins = [{ x: 255, y: 30, kind: 'berry', taken: false }];
+  for (let i = 0; i < 60; i++) Sim.step(g, idle);
+  assert.strictEqual(g.berries, 1);
 });
