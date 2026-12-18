@@ -228,6 +228,7 @@
     restart() { step = 0; level = 0; if (ctx) duck(1, 0.05); if (ctx) nextTime = ctx.currentTime + 0.05; },
     pause(p) { if (ctx) p ? ctx.suspend() : ctx.resume(); },
     setLevel(l) { level = l; },
+    playing() { return !!ctx && ctx.state === 'running' && musicOn; },
     setSong(name) { if (SONGS[name] !== song) { const speed = level; song = SONGS[name]; this.restart(); level = speed; } },
     toggleMusic() { musicOn = !musicOn; return musicOn; },
     sfx(name, v) {
