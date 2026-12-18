@@ -1,0 +1,361 @@
+// Run: node --test
+const test = require('node:test');
+const assert = require('node:assert');
+const Sim = require('../js/physics.js');
+const { MELODY, BASS, WALTZ, HARP, JINGLE, OOM } = require('../js/music.js');
+const CHARACTERS = require('../js/characters.js');
+
+const idle = { left: false, right: false, jump: false };
+const jump = { left: false, right: false, jump: true };
+const berry = { left: false, right: false, jump: false, berry: true };
+const right = { left: false, right: true, jump: false };
+
+// An empty tower: only the ground, so arcs can be measured.
+function openAir() {
+  const g = Sim.createGame(1);
+  Sim.ensurePlatforms(g, 6400);
+  g.platforms.forEach((p) => { if (p.n) { p.x0 = p.x1 = -999; } });
+  return g;
+}
+function apex(g, input) {
+  let top = 0;
+  for (let i = 0; i < 240; i++) { Sim.step(g, input); top = Math.max(top, g.player.y); }
+  return top;
+}
+
+test('standing jump clears one floor but not two', () => {
+  const g = openAir();
+  let top = 0;
+  for (let i = 0; i < 80; i++) { Sim.step(g, jump); top = Math.max(top, g.player.y); }
+  assert.ok(top > Sim.FLOOR_GAP + 15 && top < Sim.FLOOR_GAP * 2, `apex ${top}`);
+});
+
+test('running jump goes at least four floors', () => {
+  const g = openAir();
+  g.player.vx = g.P.runSpeed;
+  assert.ok(apex(g, { left: false, right: true, jump: true }) > Sim.FLOOR_GAP * 4);
+});
+
+test('releasing jump early gives a lower arc', () => {
+  const a = openAir(), b = openAir();
+  Sim.step(a, jump); Sim.step(b, jump);
+  assert.ok(apex(b, idle) < apex(a, jump));
+});
+
+test('wall bounce keeps speed and reverses it', () => {
+  const g = openAir();
+  g.player.x = Sim.WIDTH - Sim.HALF_W - 1;
+  g.player.vx = 400;
+  g.player.grounded = false; g.player.y = 500;
+  Sim.step(g, idle);
+  assert.strictEqual(g.player.vx, -400);
+  assert.ok(g.player.x <= Sim.WIDTH - Sim.HALF_W);
+});
+
+test('a jump pressed just before landing still fires', () => {
+  const g = openAir();
+  Object.assign(g.player, { y: 30, vy: -300, grounded: false });
+  Sim.step(g, jump);
+  let jumped = false;
+  for (let i = 0; i < 20; i++) { Sim.step(g, idle); jumped ||= g.player.vy > 0; }
+  assert.ok(jumped);
+});
+
+test('coyote time: can jump shortly after leaving a ledge, not later', () => {
+  for (const [wait, ok] of [[5, true], [20, false]]) {
+    const g = openAir();
+    g.platforms[0].x1 = 200;
+    g.player.x = 212; g.player.vx = 100;
+    while (g.player.grounded) Sim.step(g, right);
+    for (let i = 0; i < wait; i++) Sim.step(g, right);
+    Sim.step(g, jump);
+    // Too late for a ground jump, the press spends the double jump instead.
+    assert.strictEqual(g.airJumps, g.P.airJumps - (ok ? 0 : 1), `wait ${wait}`);
+  }
+});
+
+test('max fall speed never tunnels through a platform', () => {
+  const g = Sim.createGame(3);
+  Sim.ensurePlatforms(g, 2000);
+  const pl = g.platforms[10];
+  g.camY = pl.y - 300;
+  Object.assign(g.player, { x: (pl.x0 + pl.x1) / 2, y: pl.y + 40, vy: -g.P.maxFall, grounded: false });
+  for (let i = 0; i < 30; i++) Sim.step(g, idle);
+  assert.strictEqual(g.player.floor, 10);
+  assert.strictEqual(g.player.y, pl.y);
+});
+
+// Can a careful player always get up one floor at a time? Try standing
+// jumps (no run-up) from spots along each floor, steering toward the next one.
+for (const [id, hero] of Object.entries(CHARACTERS)) test(`${id}: every floor is reachable from the one below (5 towers, 300 floors)`, () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    let g = Sim.createGame(seed, { ...Sim.DEFAULTS, ...hero.params });
+    for (let n = 1; n <= 300; n = g.player.floor + 1) {
+      Sim.ensurePlatforms(g, (n + 12) * Sim.FLOOR_GAP);
+      const next = climb(g, n);
+      assert.ok(next, `seed ${seed}: stuck below floor ${n}`);
+      g = next;
+    }
+  }
+});
+
+function clone(g) {
+  return { ...g, player: { ...g.player }, events: [] };
+}
+function climb(start, n) {
+  const from = start.platforms[n - 1], to = start.platforms[n];
+  const target = (to.x0 + to.x1) / 2;
+  for (let offset = 0; offset <= 1.001; offset += 0.1) {
+    const spot = Math.max(9, Math.min(Sim.WIDTH - 9, from.x0 + offset * (from.x1 - from.x0)));
+    const g = clone(start);
+    g.camY = from.y - 100; g.scrollTime = 0;
+    g.berries = 0; // this test is about ordinary jumps
+    // stand still on the take-off spot
+    Object.assign(g.player, { x: spot, y: from.y, vx: 0, vy: 0, grounded: true, floor: n - 1 });
+    g.jumpWas = false;
+    for (let i = 0; i < 400; i++) {
+      const d = target - g.player.x;
+      Sim.step(g, { left: d < -8, right: d > 8, jump: i < 45 });
+      if (g.player.grounded && g.player.floor >= n && i > 2) {
+        if (g.player.floor >= n) return g; // overshooting with flow is fine
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+test('air jump can be repeated, up to the limit, and refills on landing', () => {
+  const g = openAir();
+  Object.assign(g.player, { y: 300, vy: -100, grounded: false });
+  Sim.step(g, jump);
+  assert.ok(g.player.vy > 500);
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 20; j++) Sim.step(g, idle);
+    Sim.step(g, jump);
+    assert.ok(g.player.vy > 500, `repeat ${i}`);
+  }
+  g.airJumps = 0;
+  Sim.step(g, idle);
+  const before = g.player.vy;
+  Sim.step(g, jump);
+  assert.ok(g.player.vy <= before);
+  Object.assign(g.player, { y: 5, vy: -100 });
+  g.camY = -60;
+  for (let i = 0; i < 20 && !g.player.grounded; i++) Sim.step(g, idle);
+  assert.strictEqual(g.airJumps, g.P.airJumps);
+});
+
+test('a long clean combo makes the same jump go higher', () => {
+  const cold = openAir(), hot = openAir();
+  hot.combo = Sim.FLOW_FLOORS; hot.comboTimer = 3;
+  cold.player.vx = hot.player.vx = 300;
+  Sim.step(cold, jump); Sim.step(hot, jump);
+  assert.ok(hot.player.vy > cold.player.vy * 1.15);
+});
+
+test('an early press just above a platform is buffered, not spent as double jump', () => {
+  const g = openAir();
+  Object.assign(g.player, { y: 20, vy: -300, grounded: false });
+  Sim.step(g, jump);
+  assert.strictEqual(g.airJumps, g.P.airJumps);
+});
+
+test('single-floor climbs build the combo, and the jump grows with it', () => {
+  const g = Sim.createGame(1);
+  Sim.ensurePlatforms(g, 1000);
+  for (let n = 1; n <= 5; n++) {
+    const pl = g.platforms[n];
+    Object.assign(g.player, { x: (pl.x0 + pl.x1) / 2, y: pl.y + 2, vx: 0, vy: -100, grounded: false });
+    for (let i = 0; i < 10 && !g.player.grounded; i++) Sim.step(g, idle);
+    assert.strictEqual(g.combo, n);
+  }
+  assert.ok(Sim.flow(g) > 0);
+});
+
+test('coins of each kind are collected once and add to the score', () => {
+  const g = openAir();
+  g.coins = ['bronze', 'silver', 'gold'].map((kind, i) => ({ x: 100 + i * 30, y: 16, kind, taken: false }));
+  g.player.x = 70;
+  for (let i = 0; i < 110; i++) Sim.step(g, right);
+  for (let i = 0; i < 110; i++) Sim.step(g, { ...idle, left: true });
+  assert.deepStrictEqual([g.bronze, g.silver, g.gold], [1, 1, 1]);
+  assert.strictEqual(Sim.score(g), Sim.COIN.bronze + Sim.COIN.silver + Sim.COIN.gold);
+});
+
+test('all five gems turn up, rarer than coins, and count separately', () => {
+  const g = Sim.createGame(11);
+  Sim.ensurePlatforms(g, 1500 * Sim.FLOOR_GAP);
+  const count = (kind) => g.coins.filter((c) => c.kind === kind).length;
+  const gems = Sim.GEMS.map(([kind]) => count(kind));
+  assert.ok(gems.every((n) => n > 0), `${gems}`);
+  assert.ok(gems.reduce((a, b) => a + b) < count('bronze') / 3);
+
+  const h = openAir();
+  h.coins = Sim.GEMS.map(([kind]) => ({ x: 200, y: 16, kind, taken: false }));
+  Sim.step(h, idle);
+  assert.deepStrictEqual(Sim.GEMS.map(([kind]) => h[kind]), [1, 1, 1, 1, 1]);
+  assert.strictEqual(Sim.score(h), 300 + 350 + 400 + 450 + 600);
+});
+
+test('two berries are not enough, three launch a flight', () => {
+  for (const [berries, flies] of [[2, false], [3, true]]) {
+    const g = openAir();
+    g.berries = berries;
+    Sim.step(g, berry);
+    assert.strictEqual(!!g.boost, flies);
+    assert.strictEqual(g.berries, flies ? 0 : 2);
+  }
+});
+
+test('a berry flight goes 100 floors and ends safely, from ground or air', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = Sim.createGame(seed);
+    Sim.ensurePlatforms(g, 2000);
+    const pl = g.platforms[14];
+    Object.assign(g.player, { x: (pl.x0 + pl.x1) / 2, y: pl.y + (seed % 2 ? 0 : 40), floor: 14, grounded: !!(seed % 2) });
+    g.lastLanded = g.highest = 14;
+    g.camY = pl.y - 200;
+    g.berries = 3;
+    Sim.step(g, berry);
+    // berries lying in the flight path must not refill the pocket
+    for (let n = 16; n < 40; n++) g.coins.push({ x: g.player.x, y: n * Sim.FLOOR_GAP, kind: 'berry', taken: false });
+    for (let i = 0; i < 1200; i++) Sim.step(g, idle);
+    assert.strictEqual(g.berries, 0, `seed ${seed}`);
+    assert.ok(!g.dead, `seed ${seed}`);
+    assert.ok(g.player.floor >= 114 && g.player.floor <= 116, `floor ${g.player.floor}`);
+    assert.strictEqual(g.platforms[g.player.floor].x1 - g.platforms[g.player.floor].x0, Sim.WIDTH);
+    assert.strictEqual(g.combo, 0);
+  }
+});
+
+test('jumping never spends the berries', () => {
+  const g = openAir();
+  g.berries = 3;
+  Sim.step(g, jump);
+  assert.strictEqual(g.boost, null);
+  assert.strictEqual(g.berries, 3);
+});
+
+test('berries appear often enough to collect', () => {
+  const g = Sim.createGame(5);
+  Sim.ensurePlatforms(g, 200 * Sim.FLOOR_GAP);
+  const berries = g.coins.filter((c) => c.kind === 'berry').length;
+  assert.ok(berries >= 11 && berries <= 23, `${berries}`);
+});
+
+test('you can turn around in the air', () => {
+  const g = openAir();
+  Object.assign(g.player, { x: 200, y: 600, vy: 0, vx: 200, grounded: false });
+  g.airJumps = 0;
+  for (let i = 0; i < 30; i++) Sim.step(g, { ...idle, left: true });
+  assert.ok(g.player.vx < -100, `${g.player.vx}`);
+});
+
+test('soundtrack bars are all the same length', () => {
+  assert.strictEqual(MELODY.length, BASS.length);
+  assert.strictEqual(BASS.length % 8, 0);
+  assert.ok([...MELODY, ...BASS].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
+});
+
+test('each hero moves differently', () => {
+  const hop = (id) => {
+    const g = openAir();
+    Object.assign(g.P, CHARACTERS[id].params);
+    let top = 0, air = 0;
+    for (let i = 0; i < 200; i++) { Sim.step(g, i < 60 ? jump : idle); top = Math.max(top, g.player.y); if (!g.player.grounded) air++; }
+    assert.ok(top > Sim.FLOOR_GAP + 8, `${id} can climb (${top})`);
+    return { top, air };
+  };
+  const [pip, lyra, nutmeg] = ['pip', 'lyra', 'nutmeg'].map(hop);
+  assert.ok(lyra.top > pip.top && pip.top > nutmeg.top);
+  assert.ok(lyra.air > pip.air && pip.air > nutmeg.air);
+});
+
+test('the other two tunes have whole bars', () => {
+  assert.strictEqual(WALTZ.length, HARP.length * 6);
+  assert.strictEqual(JINGLE.length, OOM.length * 8);
+  assert.ok([...WALTZ, ...JINGLE].every((n) => n === '-' || n === '.' || /^[A-G]#?\d$/.test(n)));
+});
+
+test('the climb stops at floor 2000 for the boss, even from a berry flight', () => {
+  const g = Sim.createGame(2);
+  Sim.ensurePlatforms(g, 1950 * Sim.FLOOR_GAP);
+  Object.assign(g.player, { x: 200, y: 1950 * Sim.FLOOR_GAP, floor: 1950, grounded: true });
+  g.highest = g.lastLanded = 1950; g.camY = g.player.y - 100; g.berries = 3;
+  Sim.step(g, berry);
+  for (let i = 0; i < 900 && !g.boss; i++) Sim.step(g, idle);
+  assert.ok(g.boss);
+  assert.strictEqual(g.boss.floorY, 2000 * Sim.FLOOR_GAP);
+});
+
+test('boss: shooting wins, standing still loses', () => {
+  const win = Sim.createGame(4);
+  Sim.practiceBoss(win);
+  for (let i = 0; i < 120 * 60 && win.boss; i++) {
+    win.boss.safe = 1; // cannot be hurt: we are testing the shooting
+    Sim.step(win, { ...idle, shoot: true });
+  }
+  assert.strictEqual(win.boss, null);
+  assert.strictEqual(win.bonus, Sim.BOSS_BONUS);
+  assert.ok(win.platforms[win.bossAt - Sim.BOSS_EVERY + 1].x1 > 0, 'arena gaps are filled again');
+
+  const lose = Sim.createGame(4);
+  Sim.practiceBoss(lose);
+  for (let i = 0; i < 120 * 60 && !lose.dead; i++) Sim.step(lose, idle);
+  assert.ok(lose.dead);
+});
+
+test('nothing is ever placed inside a ledge or a wall', () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    const g = Sim.createGame(seed);
+    Sim.ensurePlatforms(g, 1200 * Sim.FLOOR_GAP);
+    for (const c of g.coins) {
+      const above = c.y % Sim.FLOOR_GAP; // height over the floor line below
+      assert.ok(above >= 10 && above + 10 <= Sim.FLOOR_GAP - 16, `seed ${seed}: ${c.kind} at ${above}`);
+      assert.ok(c.x >= 30 && c.x <= Sim.WIDTH - 30);
+    }
+  }
+});
+
+test('landing on a chest bursts it open; walking into it does not', () => {
+  const make = () => { const g = openAir(); g.coins = []; g.platforms[0].chest = { x: 200, open: false }; return g; };
+  const walk = make();
+  walk.player.x = 150;
+  for (let i = 0; i < 90; i++) Sim.step(walk, right);
+  assert.ok(!walk.platforms[0].chest.open);
+
+  const drop = make();
+  Object.assign(drop.player, { x: 200, y: 60, vy: -100, grounded: false });
+  for (let i = 0; i < 40; i++) Sim.step(drop, idle);
+  assert.ok(drop.platforms[0].chest.open);
+  assert.ok(drop.coins.length >= 20);
+  for (let i = 0; i < 240; i++) Sim.step(drop, idle);
+  const left = drop.coins.filter((c) => !c.taken);
+  assert.ok(left.every((c) => !c.loose && [11, 30].includes(c.y % Sim.FLOOR_GAP)), 'loot stops on ledges or in mid-air');
+  assert.ok(new Set(left.map((c) => Math.floor(c.y / Sim.FLOOR_GAP))).size >= 5, 'spread over many floors');
+  assert.ok(Math.max(...left.map((c) => c.y)) > 6 * Sim.FLOOR_GAP, 'flung high');
+});
+
+test('three berries fly 100 floors, six fly 300', () => {
+  for (const [berries, floors, left] of [[3, 100, 0], [5, 100, 2], [6, 300, 0]]) {
+    const g = Sim.createGame(3);
+    Sim.ensurePlatforms(g, 2000);
+    g.berries = berries;
+    Sim.step(g, berry);
+    for (let i = 0; i < 1500; i++) Sim.step(g, idle);
+    assert.strictEqual(g.player.floor, floors, `${berries} berries`);
+    assert.strictEqual(g.berries, left);
+  }
+});
+
+test('in a boss fight Space is still the berry flight and carries you out', () => {
+  const g = Sim.createGame(6);
+  Sim.practiceBoss(g);
+  g.berries = 3;
+  Sim.step(g, berry);
+  assert.strictEqual(g.boss, null);
+  for (let i = 0; i < 1200; i++) Sim.step(g, idle);
+  assert.ok(!g.dead && g.player.floor >= 130, `floor ${g.player.floor}`);
+  assert.strictEqual(g.bonus, 0);
+});

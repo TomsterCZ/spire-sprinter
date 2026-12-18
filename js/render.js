@@ -1,0 +1,719 @@
+// All drawing. Works in logical units: the tower view is 480 x 640, y down;
+// the night sky around it fills whatever the window leaves over.
+(function (root) {
+  'use strict';
+  const { WIDTH, VIEW_H: H, FLOOR_GAP, COMBO_TIME } = Sim;
+  const WALL = 40, W = WIDTH + WALL * 2;
+  const TAU = Math.PI * 2;
+
+  const COINS = { // highlight, face, edge
+    bronze: ['#ffd2a8', '#d98545', '#7a3d14'],
+    silver: ['#ffffff', '#c3cde6', '#66708f'],
+    gold: ['#fff6b0', '#ffc21f', '#a86a00'],
+  };
+  const GEM_ART = { // highlight, body, shadow, name
+    ruby: ['#ffc2cc', '#f0143f', '#6e0220', 'RUBY'],
+    green: ['#c8ffdc', '#10d072', '#035c36', 'EMERALD'],
+    blue: ['#cfe8ff', '#1e74ff', '#082478', 'SAPPHIRE'],
+    violet: ['#f0d6ff', '#a83cff', '#430f7c', 'AMETHYST'],
+    diamond: ['#ffffff', '#c6efff', '#5f9ec4', 'DIAMOND'],
+  };
+  // Outline of each stone in a 64 x 64 box, and where its crown (the raised middle) peaks.
+  const CUTS = {
+    ruby: [[32, 2], [54, 20], [54, 42], [32, 62], [10, 42], [10, 20]],
+    green: [[22, 2], [42, 2], [52, 22], [44, 52], [32, 62], [20, 52], [12, 22]],
+    blue: [[32, 1], [57, 26], [32, 63], [7, 26]],
+    violet: [[32, 3], [62, 22], [46, 50], [32, 61], [18, 50], [2, 22]],
+    diamond: [[18, 8], [46, 8], [62, 24], [32, 61], [2, 24]],
+  };
+  const GLOWS = { bronze: '#ff8a3d', silver: '#9fb8ff', gold: '#ffb01f' };
+  // Deterministic noise so stonework does not flicker between frames.
+  const hash = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+
+  function sprite(w, h, paint) {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * 2); c.height = Math.ceil(h * 2);
+    const x = c.getContext('2d');
+    x.scale(2, 2);
+    paint(x);
+    return c;
+  }
+
+  function createRenderer(canvas) {
+    const oval = (x, y, rx, ry, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, Math.max(1, rx), ry, 0, 0, TAU); g.fill(); };
+    const g = canvas.getContext('2d');
+    let scale = 1, offX = 0, full = W;
+    let particles = [], popups = [], ghosts = [];
+    let who = 'pip', bossHurt = 0, cards = [];
+    let shake = 0, squash = 0, spin = 0, spinDir = 1, clock = 0, banner = null, lastTheme = 0;
+    // zoom: 1 = normal, smaller = pulled back. vt..vb is the visible height in view units.
+    let zoom = 1, rush = 0, flash = 0, rings = [], vt = 0, vb = H;
+    const ANCHOR = H * 0.55;
+    let zoomPrev = 1, warp = 0, buffer = null, pops = {}, order = [];
+    const glowCache = new Map();
+
+    function resize() {
+      const dpr = root.devicePixelRatio || 1;
+      canvas.width = Math.round(innerWidth * dpr);
+      canvas.height = Math.round(innerHeight * dpr);
+      const s = Math.min(innerWidth / W, innerHeight / H);
+      scale = s * dpr;
+      offX = (canvas.width - W * scale) / 2;
+      full = canvas.width / scale;
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    // ---- cached art ----
+    function glow(color) {
+      if (!glowCache.has(color)) {
+        glowCache.set(color, sprite(64, 64, (x) => {
+          const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+          gr.addColorStop(0, color + 'cc'); gr.addColorStop(0.4, color + '44'); gr.addColorStop(1, color + '00');
+          x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+        }));
+      }
+      return glowCache.get(color);
+    }
+    function light(x, y, r, color, a = 1) {
+      g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = a;
+      g.drawImage(glow(color), x - r, y - r, r * 2, r * 2);
+      g.restore();
+    }
+
+    function text(str, x, y, size, color, align = 'center', font = 'Futura, "Trebuchet MS", sans-serif') {
+      g.font = `bold ${size}px ${font}`;
+      g.textAlign = align; g.textBaseline = 'middle';
+      g.lineJoin = 'round'; g.lineWidth = Math.max(3, size / 7); g.strokeStyle = '#120a1c';
+      g.strokeText(str, x, y);
+      g.fillStyle = color; g.fillText(str, x, y);
+    }
+
+    const art = createArt(g, { sprite, light });
+
+    // ---- effects, driven by sim events ----
+    function burst(x, y, n, color, speed, life, up = 0) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * TAU, v = Math.random() * speed;
+        particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + up, t: life * (0.5 + Math.random() / 2), life, color, r: 2 + Math.random() * 2.5 });
+      }
+    }
+    function popup(str, x, y, size, color, time) { popups.push({ str, x, y, size, color, t: time, life: time }); }
+
+    function event(e, game) {
+      const p = game.player, th = WORLDS[who];
+      if (e.type === 'jump') { squash = -0.35; burst(p.x, p.y, 8, '#d8ccc0', 80, 0.4); if (e.power > 900) { spin = 0.55; spinDir = Math.sign(p.vx) || 1; } }
+      if (e.type === 'double') { spin = 0.4; spinDir = p.face; squash = -0.25; for (let i = 0; i < 18; i++) particles.push({ x: p.x, y: p.y, vx: Math.cos(i / 18 * TAU) * 150, vy: Math.sin(i / 18 * TAU) * 45, t: 0.35, life: 0.35, color: '#9fe8ff', r: 3 }); }
+      if (e.type === 'wall') { shake = Math.max(shake, e.speed / 110); burst(p.x, p.y + 14, 12, th.top, 140, 0.4); }
+      if (e.type === 'land') {
+        squash = Math.min(0.45, e.impact / 1800);
+        if (e.impact > 650) shake = Math.max(shake, e.impact / 160);
+        burst(p.x, p.y, Math.round(4 + e.impact / 90), '#d8ccc0', 60 + e.impact / 8, 0.45);
+        if (e.delta >= 2) popup('+' + e.delta, p.x, p.y + 46, 14 + Math.min(e.delta, 10) * 2, '#ffd35a', 0.8);
+      }
+      if (e.type === 'comboEnd') {
+        const word = e.floors >= 100 ? 'LEGENDARY!' : e.floors >= 50 ? 'SKYBOUND!' : e.floors >= 25 ? 'SOARING!' : e.floors >= 12 ? 'NIMBLE!' : 'GOOD!';
+        popup(word, WIDTH / 2, game.camY + H * 0.72, 38, '#ffd35a', 1.8);
+        popup(`${e.floors} floors  +${e.points}`, WIDTH / 2, game.camY + H * 0.72 - 36, 17, '#fff', 1.8);
+      }
+      if (e.type === 'coin' && GEM_ART[e.kind]) {
+        const [hi, mid, , name] = GEM_ART[e.kind];
+        burst(e.x, e.y, 30, mid, 210, 0.75); burst(e.x, e.y, 10, '#fff', 120, 0.5);
+        rings.push({ x: e.x, y: e.y, t: 0.45, life: 0.45, r: 60, color: hi });
+        popup(`${name}  +${e.value}`, Math.max(100, Math.min(WIDTH - 100, e.x)), e.y + 30, 18, hi, 1.1);
+        if (!order.includes(e.kind)) order.push(e.kind);
+        pops[e.kind] = 0.35;
+        flash = Math.max(flash, 0.14);
+      } else if (e.type === 'coin') {
+        const c = COINS[e.kind][1], big = e.kind === 'gold';
+        burst(e.x, e.y, big ? 26 : 8, c, big ? 190 : 100, big ? 0.7 : 0.4);
+        rings.push({ x: e.x, y: e.y, t: 0.3, life: 0.3, r: big ? 46 : 20, color: c });
+        if (!game.boost || big) popup('+' + e.value, e.x, e.y + 20, big ? 22 : 13, COINS[e.kind][0], 0.7);
+        if (!order.includes(e.kind)) order.push(e.kind);
+        pops[e.kind] = 0.25;
+        if (big) flash = Math.max(flash, 0.18);
+      }
+      if (e.type === 'berry') {
+        if (!order.includes('berry')) order.push('berry');
+        pops.berry = 0.4;
+        burst(e.x, e.y, 34, '#ff5fb0', 190, 0.7);
+        rings.push({ x: e.x, y: e.y, t: 0.5, life: 0.5, r: 70, color: '#ff5fb0' });
+        flash = Math.max(flash, 0.2);
+        popup(e.count === 3 ? 'BERRY POWER READY!' : e.count === 6 ? 'MEGA BERRY POWER!' : `MAGIC BERRY ${e.count}/${e.count < 3 ? 3 : 6}`, WIDTH / 2, e.y + 70, e.count % 3 ? 22 : 30, '#ff8fc8', 1.3);
+      }
+      if (e.type === 'charge') {
+        rings.push({ x: e.x, y: e.y + 14, t: 0.8, life: 0.8, r: -150, color: '#ff5fb0' }); // closes inward
+        spin = 0; squash = 0.3;
+        if (e.mega) popup('MEGA BERRY FLIGHT!', WIDTH / 2, e.y + 200, 36, '#ffd35a', 2);
+      }
+      if (e.type === 'blast') {
+        flash = 0.85; shake = 18; squash = -0.6;
+        for (const [r, color, life] of [[90, '#ffffff', 0.35], [200, '#ff5fb0', 0.6], [340, '#7ff3ff', 0.8]]) rings.push({ x: e.x, y: e.y, t: life, life, r, color });
+        burst(e.x, e.y, 80, '#ff8fc8', 400, 0.9, -100);
+        burst(e.x, e.y, 50, '#ffd35a', 280, 1);
+      }
+      if (e.type === 'slowing') flash = Math.max(flash, 0.25);
+      if (e.type === 'boostEnd') { rings.push({ x: p.x, y: p.y + 14, t: 0.5, life: 0.5, r: 150, color: '#ffd35a' }); burst(p.x, p.y + 14, 44, '#ffd35a', 220, 0.8); }
+      if (e.type === 'bossStart') { flash = 0.5; shake = 14; popup(th.boss, WIDTH / 2, game.boss.floorY + 320, 34, '#ff6a7a', 2.6);  }
+      if (e.type === 'bossHit') { bossHurt = 0.15; burst(e.x, e.y, 14, '#ffd35a', 160, 0.45); }
+      if (e.type === 'hurt') { flash = 0.45; shake = 14; burst(e.x, e.y, 30, '#ff5a6a', 200, 0.6); }
+      if (e.type === 'bossDown') {
+        flash = 1; shake = 22;
+        for (const [r, color, life] of [[120, '#fff', 0.5], [260, '#ffd35a', 0.8], [420, '#ff5fb0', 1.1]]) rings.push({ x: e.x, y: e.y, t: life, life, r, color });
+        for (const c of ['#ffd35a', '#ff5fb0', '#7ff3ff', '#fff']) burst(e.x, e.y, 60, c, 380, 1.4, 60);
+        popup('VICTORY!', WIDTH / 2, e.y - 120, 48, '#ffd35a', 3); popup('+' + Sim.BOSS_BONUS, WIDTH / 2, e.y - 170, 24, '#fff', 3);
+      }
+      if (e.type === 'chest') {
+        flash = 0.5; shake = 12;
+        rings.push({ x: e.x, y: e.y, t: 0.6, life: 0.6, r: 150, color: '#ffe27a' });
+        burst(e.x, e.y, 60, '#ffd35a', 300, 1, 120); burst(e.x, e.y, 24, '#ff8fe0', 220, 0.9, 100);
+        popup('TREASURE!', WIDTH / 2, e.y + 130, 34, '#ffe27a', 1.6);
+      }
+      if (e.type === 'hurry') popup('THE DARK RISES FASTER', WIDTH / 2, game.camY + H * 0.5, 22, '#ff6a5a', 1.6);
+      if (e.type === 'die') shake = 14;
+    }
+
+    function reset() { particles = []; popups = []; ghosts = []; art.reset(); shake = squash = spin = rush = flash = 0; zoom = zoomPrev = 1; warp = 0; rings = []; pops = {}; order = []; banner = null; lastTheme = 0; }
+
+    function update(dt, game) {
+      clock += dt;
+      bossHurt = Math.max(0, bossHurt - dt);
+      const phase = game?.boost?.phase, flying = phase === 'cruise';
+      zoomPrev = zoom;
+      const goal = phase === 'charge' ? 0.72 : flying ? (game.boost.mega ? 0.4 : 0.46) : 1;
+      zoom += (goal - zoom) * (1 - Math.exp(-(phase === 'brake' ? 3.2 : phase ? 3 : 4) * dt));
+      const speed = phase ? Math.min(1, game.player.vy / 2600) : 0;
+      rush += (speed - rush) * (1 - Math.exp(-8 * dt));
+      // smear while the lens is moving, and while we are
+      const want = phase ? Math.min(1, Math.abs(zoom - zoomPrev) / Math.max(dt, 1e-4) * 1.6 + speed * 0.55) : 0;
+      warp += (want - warp) * (1 - Math.exp(-7 * dt));
+      flash *= Math.exp(-7 * dt);
+      for (const k in pops) pops[k] = Math.max(0, pops[k] - dt);
+      for (const r of rings) r.t -= dt;
+      rings = rings.filter((r) => r.t > 0);
+      if (phase) {
+        const p = game.player;
+        if (flying) shake = Math.max(shake, 3 * speed);
+        ghosts.push({ x: p.x, y: p.y, face: p.face, t: 0.3 });
+        for (let i = 0; i < (flying ? 6 : 3); i++) {
+          const color = ['#ff8fc8', '#7ff3ff', '#ffd35a', '#fff'][(Math.random() * 4) | 0];
+          if (flying) particles.push({ x: p.x + (Math.random() - 0.5) * 18, y: p.y + Math.random() * 14, vx: (Math.random() - 0.5) * 90 - p.vx * 0.4, vy: -120 - Math.random() * 260, t: 0.55, life: 0.55, color, r: 2 + Math.random() * 4 });
+          else { // energy drawn in towards the hero
+            const an = Math.random() * TAU, d = 60 + Math.random() * 90;
+            particles.push({ x: p.x + Math.cos(an) * d, y: p.y + 14 + Math.sin(an) * d, vx: -Math.cos(an) * d * 2.4, vy: -Math.sin(an) * d * 2.4 + 100, t: 0.4, life: 0.4, color, r: 2 + Math.random() * 2 });
+          }
+        }
+      }
+      shake *= Math.exp(-9 * dt);
+      squash *= Math.exp(-11 * dt);
+      spin = Math.max(0, spin - dt);
+      for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy -= 260 * dt; q.vx *= 1 - 2 * dt; q.t -= dt; }
+      for (const q of popups) { q.y += 26 * dt; q.t -= dt; }
+      for (const q of ghosts) q.t -= dt;
+      particles = particles.filter((q) => q.t > 0);
+      popups = popups.filter((q) => q.t > 0);
+      ghosts = ghosts.filter((q) => q.t > 0);
+      if (banner && (banner.t -= dt) <= 0) banner = null;
+      if (!game) return;
+      const p = game.player;
+      const t = Math.floor(game.highest / 50) % 4;
+      if (t !== lastTheme) { lastTheme = t; banner = { str: WORLDS[who].bands[t], t: 2.5 }; }
+      const flow = Sim.flow(game);
+      if (!p.grounded && (Math.abs(p.vx) > 280 || flow > 0.2) && Math.random() < 0.5 + flow) {
+        particles.push({ x: p.x + (Math.random() - 0.5) * 12, y: p.y + Math.random() * 22, vx: -p.vx * 0.1, vy: 30, t: 0.4, life: 0.4, color: flow > 0.6 ? '#7ff3ff' : '#ffc04a', r: 2 + flow * 2 });
+      }
+    }
+
+    // ---- the climber ----
+    function hero(x, y, p, game) {
+      art.flow(who, x, y, p, clock, !!game.boost);
+      if (game.boost) light(x, y - 14, 70 + Math.sin(clock * 24) * 8, '#ff5fb0', 0.9);
+      if (who === 'pip') light(x + p.face * 12, y - 10, 46, '#ffcf5a', 0.75);
+      else light(x, y - 14, 34, WORLDS[who].glow, 0.35);
+      if (Sim.flow(game) > 0.15) light(x, y - 14, 30 + Sim.flow(game) * 30, '#6ff0ff', Sim.flow(game));
+      if (game.boss && game.boss.safe > 0 && Math.sin(clock * 40) > 0) return; // blink while recovering
+      body(x, y, p.face, p, false);
+    }
+
+    function body(x, y, f, p, ghost) {
+      const running = p.grounded && Math.abs(p.vx) > 20;
+      g.save();
+      g.translate(x, y);
+      if (!ghost) {
+        if (spin > 0 && !p.grounded) { g.translate(0, -14); g.rotate(spinDir * (1 - spin / 0.55) * TAU); g.translate(0, 14); }
+        // lean the whole body into the direction of travel while airborne
+        if (!p.grounded) { g.translate(0, -14); g.rotate(Math.max(-0.55, Math.min(0.55, p.vx / 750))); g.translate(0, 14); }
+        g.scale(1 + squash * 0.7, 1 - squash * 0.7);
+        if (p.grounded) g.transform(1, 0, -p.vx / 2600, 1, 0, 0); // lean into the run
+      }
+      art.hero(who, f, { stride: running ? Math.sin(p.x / 10) : 0, tuck: p.grounded ? 0 : p.vy > 0 ? 3 : 1, grounded: p.grounded, clock });
+      g.restore();
+    }
+
+    // Coin faces are painted once: polished metal with a quick sketch of a lion on it.
+    const coinFaces = {};
+    function coinFace(kind) {
+      if (coinFaces[kind]) return coinFaces[kind];
+      const [hi, mid, lo] = COINS[kind];
+      return (coinFaces[kind] = sprite(64, 64, (x) => {
+        x.translate(32, 32);
+        const disc = (cx, cy, r, c) => { x.fillStyle = c; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill(); };
+        const metal = x.createLinearGradient(-22, -28, 22, 28);
+        metal.addColorStop(0, hi); metal.addColorStop(0.42, mid); metal.addColorStop(0.6, hi); metal.addColorStop(1, mid);
+        disc(0, 0, 31, lo); disc(0, 0, 28.5, metal);
+        x.strokeStyle = lo; x.lineCap = x.lineJoin = 'round';
+        x.globalAlpha = 0.45; x.lineWidth = 1.6; x.beginPath(); x.arc(0, 0, 23.5, 0, TAU); x.stroke();
+        // the sketch: a few mane strokes, brows, nose and muzzle
+        x.globalAlpha = 0.85; x.lineWidth = 2.6;
+        for (let i = 0; i < 11; i++) {
+          const a = Math.PI * (0.72 + (i / 10) * 1.56);
+          x.beginPath(); x.moveTo(Math.cos(a) * 12, Math.sin(a) * 12);
+          x.quadraticCurveTo(Math.cos(a + 0.28) * 17, Math.sin(a + 0.28) * 17, Math.cos(a + 0.08) * 21, Math.sin(a + 0.08) * 21); x.stroke();
+        }
+        for (const s of [-1, 1]) {
+          x.beginPath(); x.moveTo(s * 10, -7); x.quadraticCurveTo(s * 6, -8, s * 2.5, -3); x.stroke();
+          x.beginPath(); x.moveTo(s * 9, 6); x.quadraticCurveTo(s * 9, 15, 0, 18); x.stroke();
+          x.beginPath(); x.moveTo(0, 8); x.quadraticCurveTo(s * 2.5, 12, s * 5.5, 9.5); x.stroke();
+        }
+        x.beginPath(); x.moveTo(0, -3); x.lineTo(0, 4); x.stroke();
+        x.globalAlpha = 1; x.fillStyle = lo; x.beginPath(); x.moveTo(-3.5, 3.5); x.lineTo(3.5, 3.5); x.lineTo(0, 8); x.fill();
+        // gloss
+        const shine = x.createLinearGradient(0, -28, 0, 2);
+        shine.addColorStop(0, '#ffffffdd'); shine.addColorStop(1, '#ffffff00');
+        x.fillStyle = shine; x.beginPath(); x.ellipse(-2, -13, 21, 13, -0.25, 0, TAU); x.fill();
+        disc(-13, -17, 3.2, '#fff');
+      }));
+    }
+
+    function coin(x, y, r, kind, phase) {
+      // turns slowly and stays face-on most of the time, so the lion can be seen
+      const turn = Math.cos(clock * 2.6 + phase);
+      const w = r * Math.max(0.14, Math.min(1, Math.abs(turn) * 1.7));
+      g.fillStyle = COINS[kind][2]; g.beginPath(); g.ellipse(x + (turn < 0 ? -1 : 1) * 1.3, y, w, r, 0, 0, TAU); g.fill();
+      g.drawImage(coinFace(kind), x - w, y - r, w * 2, r * 2);
+      const sweep = (clock * 0.7 + phase * 0.13) % 2.4; // a flash of light crossing the face
+      if (sweep < 0.4) {
+        g.save(); g.beginPath(); g.ellipse(x, y, w, r, 0, 0, TAU); g.clip();
+        g.fillStyle = '#ffffffaa';
+        const sx = x - r * 1.6 + (sweep / 0.4) * r * 3.2;
+        g.beginPath(); g.moveTo(sx, y - r); g.lineTo(sx + r * 0.35, y - r); g.lineTo(sx - r * 0.45, y + r); g.lineTo(sx - r * 0.8, y + r); g.fill();
+        g.restore();
+      }
+    }
+
+    // A faceted, glassy stone: every side catches the light differently.
+    const gemFaces = {};
+    function gemFace(kind) {
+      if (gemFaces[kind]) return gemFaces[kind];
+      const [hi, mid, lo] = GEM_ART[kind], outer = CUTS[kind];
+      return (gemFaces[kind] = sprite(64, 64, (x) => {
+        const shape = (fill, pts) => { x.fillStyle = fill; x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.closePath(); x.fill(); };
+        const cx = outer.reduce((a, p) => a + p[0], 0) / outer.length, cy = outer.reduce((a, p) => a + p[1], 0) / outer.length - 3;
+        const inner = outer.map(([px, py]) => [cx + (px - cx) * 0.52, cy + (py - cy) * 0.52]);
+        const body = x.createLinearGradient(8, 4, 56, 60);
+        body.addColorStop(0, hi); body.addColorStop(0.45, mid); body.addColorStop(1, lo);
+        shape(body, outer);
+        outer.forEach((p, i) => {
+          const j = (i + 1) % outer.length;
+          const mx = (p[0] + outer[j][0]) / 2 - cx, my = (p[1] + outer[j][1]) / 2 - cy;
+          const lit = -(mx + my) / (Math.hypot(mx, my) || 1); // light from the upper left
+          x.globalAlpha = Math.min(0.8, Math.abs(lit) * 0.55);
+          shape(lit > 0 ? '#ffffff' : lo, [p, outer[j], inner[j], inner[i]]);
+          x.globalAlpha = 0.5; x.strokeStyle = '#fff'; x.lineWidth = 1;
+          x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(inner[i][0], inner[i][1]); x.stroke();
+        });
+        x.globalAlpha = 1;
+        const table = x.createLinearGradient(inner[0][0] - 14, cy - 14, cx + 14, cy + 16);
+        table.addColorStop(0, hi); table.addColorStop(0.5, mid); table.addColorStop(0.52, lo); table.addColorStop(1, mid);
+        shape(table, inner);
+        shape('#ffffffc0', [inner[0], [cx - 1, cy - 2], inner[inner.length - 1]]);
+        x.strokeStyle = hi; x.lineWidth = 1.6; x.lineJoin = 'miter'; x.beginPath();
+        outer.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+        x.closePath(); x.stroke();
+        x.fillStyle = '#fff'; x.beginPath(); x.arc(cx - 9, cy - 9, 2.8, 0, TAU); x.fill();
+      }));
+    }
+
+    function gem(x, y, r, kind, phase) {
+      g.drawImage(gemFace(kind), x - r, y - r, r * 2, r * 2);
+      const glint = Math.sin(clock * 4.5 + phase);
+      if (glint > 0.55) {
+        const k = (glint - 0.55) * 2.2, len = r * (0.6 + k * 0.7), gx = x - r * 0.35, gy = y - r * 0.45;
+        g.globalAlpha = Math.min(1, k); g.fillStyle = '#fff';
+        g.beginPath();
+        g.moveTo(gx, gy - len); g.quadraticCurveTo(gx, gy, gx + len, gy); g.quadraticCurveTo(gx, gy, gx, gy + len);
+        g.quadraticCurveTo(gx, gy, gx - len, gy); g.quadraticCurveTo(gx, gy, gx, gy - len); g.fill();
+        g.globalAlpha = 1;
+      }
+    }
+
+    // The magic chest: land on its lid.
+    function chest(pl, sy, time) {
+      const x = WALL + pl.chest.x, y = sy(pl.y), open = pl.chest.open;
+      const since = open ? time - open : 0;
+      if (open && since < 0.8) {
+        g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 - since / 0.8;
+        const beam = g.createLinearGradient(0, y - 220, 0, y - 12);
+        beam.addColorStop(0, '#ffe27a00'); beam.addColorStop(1, '#fff3b0');
+        g.fillStyle = beam; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x - 55, y - 220); g.lineTo(x + 55, y - 220); g.lineTo(x + 14, y - 14); g.fill();
+        g.restore();
+      }
+      light(x, y - 10, open ? 26 : 40 + Math.sin(clock * 5) * 6, '#ffcf3a', open ? 0.4 : 0.85);
+      const box = (bx, by, bw, bh, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(bx, by, bw, bh, r); g.fill(); };
+      box(x - 17, y - 16, 34, 16, 2, '#7a3f1c'); box(x - 17, y - 16, 34, 3, 1, '#ffd86a');
+      for (const bx of [-13, 10]) box(x + bx, y - 16, 3, 16, 1, '#e8b23a');
+      g.save(); g.translate(x - 17, y - 16); if (open) g.rotate(-1.9 * Math.min(1, since * 7));
+      box(0, -11, 34, 11, [10, 10, 1, 1], '#94502a'); box(2, -9, 30, 3, 2, '#ffffff33'); box(0, -2, 34, 3, 1, '#ffd86a');
+      for (const bx of [4, 27]) box(bx, -11, 3, 11, 1, '#e8b23a');
+      g.restore();
+      if (!open) {
+        box(x - 4, y - 19, 8, 9, 2, '#ffe27a'); box(x - 1, y - 16, 2, 4, 1, '#7a3f1c');
+        for (let i = 0; i < 4; i++) {
+          const t = (clock * 0.8 + i / 4) % 1;
+          g.globalAlpha = 1 - t; g.fillStyle = '#fff3b0';
+          g.fillRect(x - 16 + hash(i, 6) * 32, y - 26 - t * 26, 2.5, 2.5);
+        }
+        g.globalAlpha = 1;
+      }
+    }
+
+    function berry(x, y, r) {
+      g.fillStyle = '#6a1248';
+      const bits = [[-0.45, 0.1], [0.45, 0.1], [0, 0.55], [0, -0.3]];
+      for (const [bx, by] of bits) { g.beginPath(); g.arc(x + bx * r, y + by * r, r * 0.62, 0, TAU); g.fill(); }
+      for (const [bx, by] of bits) {
+        g.fillStyle = '#ff4fa3'; g.beginPath(); g.arc(x + bx * r, y + by * r, r * 0.48, 0, TAU); g.fill();
+        g.fillStyle = '#ffd0ea'; g.beginPath(); g.arc(x + bx * r - r * 0.15, y + by * r - r * 0.15, r * 0.14, 0, TAU); g.fill();
+      }
+      g.fillStyle = '#62d96b'; g.beginPath(); g.ellipse(x + r * 0.35, y - r * 0.95, r * 0.5, r * 0.22, -0.5, 0, TAU); g.fill();
+    }
+
+    function treasure(game, sy, hi, lo) {
+      for (const c of game.coins) {
+        if (c.taken || c.y < lo - 20 || c.y > hi + 20) continue;
+        const lying = c.loose || c.y % FLOOR_GAP < 20; // resting treasure does not bob
+        const x = WALL + c.x, y = sy(c.y) + (lying ? 0 : Math.sin(clock * 3 + c.x) * 1.5);
+        if (c.kind === 'berry') {
+          const pulse = 1 + Math.sin(clock * 6) * 0.12;
+          light(x, y, 42 * pulse, '#ff3f9a', 0.95);
+          berry(x, y, 11 * pulse);
+          for (let i = 0; i < 3; i++) {
+            const a = clock * 3 + i * TAU / 3;
+            g.fillStyle = '#ffe0f2'; g.fillRect(x + Math.cos(a) * 19 - 1.5, y + Math.sin(a) * 11 - 1.5, 3, 3);
+          }
+          continue;
+        }
+        if (GEM_ART[c.kind]) {
+          light(x, y, 26, GEM_ART[c.kind][1], 0.85);
+          gem(x, y, 10, c.kind, c.x + c.y);
+          continue;
+        }
+        const gold = c.kind === 'gold';
+        light(x, y, gold ? 22 : 13, GLOWS[c.kind], gold ? 0.8 : 0.45);
+        coin(x, y, 9, c.kind, (c.loose ? clock * 9 : 0) + (c.x + c.y) * 0.05);
+        const twinkle = Math.sin(clock * 5 + c.y);
+        if (gold && twinkle > 0.6) {
+          g.fillStyle = '#fff'; g.globalAlpha = (twinkle - 0.6) * 2.5;
+          g.fillRect(x + 3, y - 11, 1.2, 9); g.fillRect(x - 1, y - 7, 9, 1.2); g.globalAlpha = 1;
+        }
+      }
+    }
+
+    // Resources, top right: each entry appears the first time you pick that thing up.
+    function resources(game) {
+      if (!order.length) return;
+      g.font = 'bold 12px Futura, "Trebuchet MS", sans-serif';
+      const items = order.map((kind) => {
+        const label = String(kind === 'berry' ? `${game.berries}/${game.berries < 3 ? 3 : 6}` : game[kind]);
+        return { kind, label, w: 19 + g.measureText(label).width };
+      });
+      const total = items.reduce((a, b) => a + b.w + 6, 8);
+      let x = W - 6 - total;
+      g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(x, 6, total, 24, 12); g.fill();
+      g.strokeStyle = '#f0cd8677'; g.lineWidth = 1; g.stroke();
+      x += 7;
+      for (const { kind, label, w } of items) {
+        const grow = 1 + (pops[kind] || 0) * 1.4;
+        if (kind === 'berry') berry(x + 7, 19, 6 * grow);
+        else if (GEM_ART[kind]) gem(x + 7, 18, 7.5 * grow, kind, x);
+        else coin(x + 7, 18, 7.5 * grow, kind, -clock * 2.6);
+        text(label, x + 17, 19, 12 * grow, kind === 'berry' ? '#ff9ad0' : (GEM_ART[kind] || COINS[kind])[0], 'left');
+        x += w + 6;
+      }
+    }
+
+    // Zoom-blur smear: the finished frame laid over itself, stretched outwards.
+    function smear() {
+      if (warp < 0.04) return;
+      if (!buffer) buffer = document.createElement('canvas');
+      if (buffer.width !== canvas.width || buffer.height !== canvas.height) { buffer.width = canvas.width; buffer.height = canvas.height; }
+      const b = buffer.getContext('2d');
+      b.clearRect(0, 0, buffer.width, buffer.height);
+      b.drawImage(canvas, 0, 0);
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+      const cx = canvas.width / 2, cy = canvas.height * 0.55;
+      for (let i = 1; i <= 5; i++) {
+        const sx = 1 + warp * i * 0.014, sy = 1 + warp * i * 0.034; // taller than wide: a vertical rush
+        g.globalAlpha = 0.34 * warp * (1 - i / 7);
+        g.drawImage(buffer, cx - cx * sx, cy - cy * sy, canvas.width * sx, canvas.height * sy);
+      }
+      g.restore();
+    }
+
+    // Screen-space rush: streaks tearing past, a tinted tunnel and a launch flash.
+    function speedFx() {
+      const left = -offX / scale, cx = W / 2, cy = H * 0.5;
+      if (rush > 0.02) {
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 90; i++) {
+          const x = left + hash(i, 11) * full, edge = Math.min(1, Math.abs(x - cx) / 330);
+          const len = 60 + hash(i, 12) * 220, y = ((hash(i, 13) * 900 + clock * (1500 + hash(i, 14) * 1500)) % (H + len)) - len;
+          g.globalAlpha = rush * (0.07 + edge * 0.45);
+          g.fillStyle = ['#7ff3ff', '#ffffff', '#ff7ad9', '#ffd35a'][i % 4];
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + 1.2 + edge * 2, y + len); g.lineTo(x - 1.2 - edge * 2, y + len); g.fill();
+        }
+        const tunnel = g.createRadialGradient(cx, cy, 190, cx, cy, Math.max(full, H) * 0.65);
+        tunnel.addColorStop(0, '#2b7bff00'); tunnel.addColorStop(1, '#8a2be2');
+        g.globalAlpha = rush * 0.55; g.fillStyle = tunnel; g.fillRect(left, 0, full, H);
+        g.restore();
+      }
+      if (flash > 0.02) { g.globalAlpha = Math.min(0.8, flash); g.fillStyle = '#e8fdff'; g.fillRect(left, 0, full, H); g.globalAlpha = 1; }
+    }
+
+    function hud(game) {
+      text(String(Sim.score(game)), 46, 20, 19, '#fff', 'left');
+      text('FLOOR ' + (game.boost ? Math.max(game.highest, Math.floor(game.player.y / FLOOR_GAP)) : game.highest), 46, 39, 11, '#ffd35a', 'left');
+      resources(game);
+      if (game.comboTimer > 0 && game.combo > 0 && !game.boss) {
+        const k = game.comboTimer / COMBO_TIME, flow = Sim.flow(game);
+        g.fillStyle = '#0009'; g.beginPath(); g.roundRect(48, 60, 12, 160, 6); g.fill();
+        g.fillStyle = flow >= 1 ? '#7ff3ff' : '#ff8a3d'; g.beginPath(); g.roundRect(51, 63 + 154 * (1 - k), 6, 154 * k, 3); g.fill();
+        text(String(game.combo), 54, 236, 20, '#ffd35a');
+        text(`JUMP +${Math.round(flow * game.P.flowBoost * 100)}%`, 56, 254, 8, '#fff');
+      }
+      // hints appear only when they can be used
+      if (game.berries >= 3 && !game.boost) {
+        const mega = game.berries >= Sim.BERRY_MAX;
+        g.globalAlpha = 0.8 + Math.sin(clock * 8) * 0.2;
+        light(W / 2, 74, mega ? 150 : 110, mega ? '#ffb01f' : '#ff3f9a', 0.6);
+        text(mega ? 'SPACE: MEGA FLIGHT' : 'SPACE: BERRY FLIGHT', W / 2, game.boss ? 100 : 68, 19, mega ? '#ffd35a' : '#ff8fc8');
+        g.globalAlpha = 1;
+      }
+      if (game.boss) text('X TO SHOOT', W / 2, H - 24, 14, '#fff');
+      const b = game.boss;
+      if (b) {
+        text(WORLDS[who].boss, W / 2, 58, 15, '#fff');
+        g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(100, 70, W - 200, 10, 5); g.fill();
+        g.fillStyle = '#ff4a5a'; g.beginPath(); g.roundRect(102, 72, Math.max(0, (W - 204) * b.hp / b.max), 6, 3); g.fill();
+        for (let i = 0; i < Sim.HEARTS; i++) {
+          const x = 52 + i * 26, y = H - 24;
+          g.fillStyle = i < b.hearts ? '#ff4a6a' : '#3a2a40';
+          g.beginPath(); g.moveTo(x, y + 9); g.bezierCurveTo(x - 16, y - 2, x - 9, y - 14, x, y - 5); g.bezierCurveTo(x + 9, y - 14, x + 16, y - 2, x, y + 9); g.fill();
+        }
+      }
+    }
+
+    // The fight itself, in tower coordinates.
+    function fight(game, sy) {
+      const b = game.boss;
+      if (!b) return;
+      art.boss(who, WALL + b.x, sy(b.y), b.t, bossHurt);
+      for (const h of b.hazards) {
+        if (h.warn > 0) { // show where it is coming from
+          const x = WALL + h.x, y = h.kind === 'rock' ? sy(b.floorY + 8) : sy(h.y);
+          g.globalAlpha = 0.45 + 0.45 * Math.sin(clock * 22);
+          if (h.kind === 'rock') { g.fillStyle = '#ff4a5a'; g.fillRect(x - 1, sy(b.floorY + 560), 2, 560); }
+          light(x, y, 22, '#ff2a3a', 1); text('!', x, y - 12, 20, '#ff5a6a');
+          g.globalAlpha = 1;
+          continue;
+        }
+        art.hazard(who, h, WALL + h.x, sy(h.y), clock);
+      }
+      for (const q of b.shots) art.shot(who, WALL + q.x, sy(q.y), clock);
+    }
+
+    // ---- choose your climber ----
+    function star(x, y, r, color) {
+      g.fillStyle = color; g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); }
+      g.fill();
+    }
+
+    function select(chosen, best) {
+      g.fillStyle = '#0c061c40'; g.fillRect(-offX / scale, 0, full, H);
+      light(W / 2, 70, 230, '#ffb05a', 0.4);
+      const bob = Math.sin(clock * 2) * 3;
+      text('SPIRE', W / 2, 46 + bob, 54, '#ffd35a');
+      text('SPRINTER', W / 2, 92 + bob, 32, '#ff8a5a');
+      for (let i = 0; i < 14; i++) { g.globalAlpha = Math.max(0, Math.sin(clock * 2.5 + i * 1.7)); star(40 + hash(i, 31) * (W - 80), 22 + hash(i, 32) * 100, 4, '#fff6c8'); }
+      g.globalAlpha = 1;
+      cards = Object.entries(CHARACTERS).map(([id, c], i) => {
+        const on = id === chosen, w = on ? 170 : 140, h = on ? 404 : 366;
+        const order = Object.keys(CHARACTERS), sel = order.indexOf(chosen);
+        // the chosen card is wider, so the others step aside
+        const x = 9 + i * 146 + (i > sel ? 30 : 0), y = on ? 132 : 152;
+        const [top, , mid, low] = WORLDS[id].sky;
+        const fill = g.createLinearGradient(0, y, 0, y + h);
+        fill.addColorStop(0, top); fill.addColorStop(0.42, mid); fill.addColorStop(0.62, low); fill.addColorStop(0.63, '#1c1036'); fill.addColorStop(1, '#120a28');
+        g.save();
+        if (on) { g.shadowColor = WORLDS[id].glow; g.shadowBlur = 36; }
+        g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, 20); g.fill();
+        g.restore();
+        const cx = x + w / 2, floor = y + h * 0.54, hop = on ? Math.abs(Math.sin(clock * 3.2)) * (4 + c.stats.jump * 3) : 0;
+        g.save(); g.beginPath(); g.roundRect(x, y, w, h, 20); g.clip();
+        for (let n = 0; n < 16; n++) { g.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(clock * 1.5 + n)); star(x + hash(n, i + 40) * w, y + hash(i + 41, n) * h * 0.4, 1.8, '#fff'); }
+        g.globalAlpha = 1;
+        light(cx, floor - 50, on ? 100 : 70, WORLDS[id].glow, on ? 0.6 : 0.25);
+        oval(cx, floor + 6, 46, 11, '#0007'); oval(cx, floor + 2, 44, 10, WORLDS[id].top); oval(cx, floor, 38, 7, '#ffffff66');
+        const size = on ? 3.3 : 2.7;
+        g.save(); g.translate(cx, floor - hop); g.scale(size, size);
+        const pose = { x: 0, y: 0, vx: 0, vy: 0, face: 1 };
+        art.reset(); art.flow(id, 0, 0, pose, clock, false); art.hero(id, 1, { grounded: hop < 3, tuck: hop < 3 ? 0 : 2, clock });
+        g.restore();
+        if (!on) { g.fillStyle = '#10082055'; g.fillRect(x, y, w, h); }
+        g.restore();
+        g.strokeStyle = on ? '#ffd35a' : '#ffffff55'; g.lineWidth = on ? 4 : 1.5; g.beginPath(); g.roundRect(x, y, w, h, 20); g.stroke();
+        const base = y + h * 0.66;
+        text(c.name, cx, base, on ? 32 : 24, on ? '#ffd35a' : '#fff');
+        text(c.title, cx, base + 24, on ? 13 : 11, '#e8ddff');
+        Object.entries(c.stats).forEach(([k, v], row) => {
+          const ry = base + 50 + row * 19, left = cx - 62;
+          text(k.toUpperCase(), left, ry, 9, '#c9bfe0', 'left');
+          for (let n = 0; n < 5; n++) star(left + 52 + n * 16, ry, 6.5, n < v ? '#ffd35a' : '#ffffff26');
+        });
+        if (on) text(c.land, cx, y + h - 16, 12, '#ffe9b0');
+        return { id, x, y, w, h };
+      });
+      art.reset();
+      const pulse = 1 + Math.sin(clock * 4) * 0.03, bw = 190 * pulse, bh = 50 * pulse, bx = W / 2 - bw / 2, by = 566 - bh / 2;
+      light(W / 2, 566, 130, '#ffb01f', 0.5);
+      const gold = g.createLinearGradient(0, by, 0, by + bh);
+      gold.addColorStop(0, '#ffe89a'); gold.addColorStop(0.5, '#ffc23a'); gold.addColorStop(1, '#f0892a');
+      g.fillStyle = gold; g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
+      g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 16, by + 5, bw - 32, bh * 0.28, bh * 0.14); g.fill();
+      text('CLIMB', W / 2, 567, 28, '#fff');
+      cards.push({ id: 'go', x: bx, y: by, w: bw, h: bh });
+      if (best.score) text(`Record ${best.score}  ·  floor ${best.floor}  ·  combo ${best.combo}`, W / 2, 622, 12, '#fff');
+    }
+
+    function overlay(mode, game, best) {
+      g.fillStyle = '#0a0614cc';
+      g.fillRect(-offX / scale, 0, full, H);
+      const c = W / 2;
+      if (mode === 'pause') {
+        text('PAUSED', c, 290, 48, '#fff');
+        text('P resume   ·   R restart   ·   C change climber', c, 345, 15, '#c9bfe0');
+        return;
+      }
+      text(game.boss ? WORLDS[who].boss + ' WINS' : 'THE DARK GOT YOU', c, 170, 28, '#ff7a4a');
+      [['SCORE', Sim.score(game)], ['FLOOR', game.highest], ['BEST COMBO', game.bestCombo]].forEach(([k, v], i) => {
+        text(k, c, 222 + i * 64, 12, '#c9bfe0'); text(String(v), c, 248 + i * 64, 30, '#ffd35a');
+      });
+      [['bronze', 'silver', 'gold'], Object.keys(GEM_ART)].forEach((kinds, row) => {
+        kinds.filter((k) => game[k]).forEach((k, i, all) => {
+          const x = c + (i - (all.length - 1) / 2) * 68 - 14, y = 428 + row * 38;
+          if (GEM_ART[k]) gem(x, y, 11, k, i); else coin(x, y, 12, k, -clock * 2.6);
+          text(String(game[k]), x + 16, y + 1, 17, (GEM_ART[k] || COINS[k])[0], 'left');
+        });
+      });
+      if (!game.practice) text(`Record ${best.score}  ·  floor ${best.floor}  ·  combo ${best.combo}`, c, 512, 13, '#c9bfe0');
+      text('ENTER to climb again', c, 556, 22, '#fff');
+      text('C to change climber', c, 586, 13, '#c9bfe0');
+    }
+
+    // view = { game, mode, best, who, px, py, cam } with px/py/cam already interpolated
+    function draw(view) {
+      const { game, mode, best, px, py, cam } = view;
+      who = view.who;
+      vt = ANCHOR - ANCHOR / zoom - 20;
+      vb = ANCHOR + (H - ANCHOR) / zoom + 20;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.setTransform(scale, 0, 0, scale, offX, 0);
+      art.background(who, { left: -offX / scale, full, H, cam, clock, floor: game.highest });
+      if (mode === 'title') { select(who, best); return; }
+      g.save();
+      if (shake > 0.3) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+      g.translate(W / 2, ANCHOR); g.scale(zoom, zoom); g.translate(-W / 2, -ANCHOR);
+      g.beginPath(); g.rect(0, vt, W, vb - vt); g.clip();
+      g.fillStyle = who === 'lyra' ? '#3a2a6a2e' : '#05031030'; g.fillRect(WALL, vt, WIDTH, vb - vt); // calm the view behind the ledges
+      const sy = (y) => H - (y - cam);
+      const lo = cam + H - vb, hi = cam + H - vt; // visible world heights
+
+      for (let n = Math.max(0, Math.floor(lo / FLOOR_GAP) - 1); n < game.platforms.length; n++) {
+        const pl = game.platforms[n], y = sy(pl.y);
+        if (y < vt - 40) break;
+        if (pl.x1 <= pl.x0) continue;
+        const img = art.platform(who, pl), x = WALL + pl.x0;
+        g.drawImage(img, x - 8, y - 10, img.width / 2, img.height / 2);
+        if (n && n % 10 === 0) {
+          const mid = x + (pl.x1 - pl.x0) / 2;
+          g.fillStyle = '#1b1226dd'; g.beginPath(); g.roundRect(mid - 20, y + 3, 40, 17, 5); g.fill();
+          text(String(n), mid, y + 12, 12, '#ffe9b0');
+        }
+      }
+      art.walls(who, { cam, H, vt, vb, clock, W, WALL });
+      for (let n = Math.max(0, Math.floor(lo / FLOOR_GAP) - 1); n < game.platforms.length && n * FLOOR_GAP < hi + 40; n++) {
+        if (game.platforms[n].chest) chest(game.platforms[n], sy, game.time);
+      }
+      treasure(game, sy, hi, lo);
+      fight(game, sy);
+
+      for (const q of ghosts) { g.globalAlpha = q.t * 2; body(WALL + q.x, sy(q.y), q.face, { grounded: false, vx: 0, vy: 0, x: q.x }, true); }
+      g.globalAlpha = 1;
+      hero(WALL + px, sy(py), game.player, game);
+
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (const q of particles) {
+        g.globalAlpha = Math.max(0, q.t / q.life);
+        g.fillStyle = q.color; g.beginPath(); g.arc(WALL + q.x, sy(q.y), q.r * (0.4 + q.t / q.life), 0, TAU); g.fill();
+      }
+      g.restore();
+      for (const r of rings) {
+        const k = 1 - r.t / r.life;
+        g.globalAlpha = 1 - k; g.strokeStyle = r.color; g.lineWidth = 2 + (1 - k) * 7;
+        g.beginPath(); g.arc(WALL + r.x, sy(r.y), Math.max(1, r.r < 0 ? -r.r * (1 - k) : 4 + r.r * (1 - (1 - k) * (1 - k))), 0, TAU); g.stroke();
+      }
+      for (const q of popups) {
+        const age = q.life - q.t;
+        g.globalAlpha = Math.min(1, q.t * 3);
+        text(q.str, WALL + q.x, sy(q.y), q.size * (1 + Math.max(0, 0.15 - age) * 3) / Math.sqrt(zoom), q.color);
+      }
+      g.globalAlpha = 1;
+      g.restore(); // back to screen space
+      speedFx();
+      smear();
+
+      // the rising dark
+      if (game.highest >= 5 && !game.boost && !game.boss) {
+        g.fillStyle = '#05010a';
+        g.beginPath(); g.moveTo(0, H + 20);
+        for (let x = 0; x <= W; x += 16) g.lineTo(x, H - 24 - Math.sin(x * 0.05 + clock * 3) * 9 - Math.sin(x * 0.13 - clock * 4) * 6);
+        g.lineTo(W, H + 20); g.fill();
+        for (let i = 0; i < 4; i++) {
+          if (Math.sin(clock * 0.9 + i * 2) < 0.3) continue;
+          const x = 60 + i * 115 + Math.sin(clock + i) * 20;
+          for (const ex of [x, x + 11]) { light(ex, H - 14, 9, '#ff3030'); g.fillStyle = '#ff6050'; g.fillRect(ex - 1.5, H - 15, 3, 2); }
+        }
+      }
+
+      if (game.boost && mode === 'play') {
+        text(game.boost.mega ? 'MEGA BERRY FLIGHT' : 'BERRY FLIGHT', W / 2, H - 92, 16, game.boost.mega ? '#ffd35a' : '#ff8fc8');
+        text('FLOOR ' + Math.floor(game.player.y / FLOOR_GAP), W / 2, H - 62, 30, '#fff');
+      }
+      if (banner) { g.globalAlpha = Math.min(1, banner.t); text(banner.str, W / 2, 110, 24, '#fff'); g.globalAlpha = 1; }
+      hud(game);
+      if (mode !== 'play') overlay(mode, game, best);
+    }
+
+    // Which card is under this point of the window (CSS pixels)?
+    function hit(cx, cy) {
+      const dpr = root.devicePixelRatio || 1;
+      const x = (cx * dpr - offX) / scale, y = (cy * dpr) / scale;
+      return cards.find((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h)?.id;
+    }
+
+    return { draw, update, event, reset, hit };
+  }
+
+  root.createRenderer = createRenderer;
+})(window);

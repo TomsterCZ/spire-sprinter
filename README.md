@@ -1,0 +1,46 @@
+# Spire Sprinter
+
+An endless tower-climbing game for macOS and the browser. Run to build speed, turn speed into height, chain the floors and stay ahead of the dark.
+
+**[Screens, stories and the playable game](https://tomstercz.github.io/spire-sprinter/)**
+
+## The game
+
+- Three climbers with their own jump physics, music and world: Pip the lamplighter, Lyra the harp maiden and Nutmeg the squirrel
+- Momentum jumping, wall bounces, unlimited air jumps, fast fall, and a jump that grows with a clean combo
+- Lion-head coins in bronze, silver and gold, five kinds of gems, and magic chests that burst when you land on them
+- Collect three magic berries for a 100-floor flight, or save six for a 300-floor mega flight
+- A boss every 2000 floors (press `B` on the select screen to practise)
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| `←` `→` / `A` `D` | Run, and steer in the air |
+| `↑` / `W` | Jump, again in the air |
+| `↓` / `S` | Fast fall |
+| `Space` | Berry flight (3 berries, or 6 for the mega flight) |
+| `X` | Shoot, in a boss fight |
+| `P` `M` `T` `F` | Pause, music, physics tuning, full screen |
+
+## Run
+
+Open `index.html` in a browser, or build the Mac app (needs the Xcode command line tools):
+
+```sh
+./build-app.sh      # makes "Spire Sprinter.app" next to the script
+node --test         # tests the physics and the level rules
+```
+
+No dependencies and no asset files: the graphics are drawn in code and the music is synthesised live.
+
+## Layout
+
+| Path | What is in it |
+| --- | --- |
+| `js/physics.js` | Game rules at a fixed 120 steps per second, no DOM |
+| `js/characters.js` | How each climber moves |
+| `js/art.js`, `js/render.js` | Worlds, heroes, bosses, effects and screens |
+| `js/music.js` | Tunes and sound effects |
+| `app/` | The small Swift window around the game, and the icon |
+| `docs/` | The overview page |
