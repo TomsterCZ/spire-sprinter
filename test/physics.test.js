@@ -445,15 +445,28 @@ test('three berries fly 100 floors, six fly 300', () => {
   }
 });
 
-test('in a boss fight Space is still the berry flight and carries you out', () => {
+test('in a boss fight the berries strike the boss instead of carrying you away', () => {
   const g = Sim.createGame(6);
   Sim.practiceBoss(g);
-  g.berries = 3;
+  g.berries = 6;
+  Sim.step(g, berry); // still arriving: nothing is spent
+  assert.strictEqual(g.berries, 6);
+  for (let i = 0; i < 240; i++) Sim.step(g, idle);
+  const hp = g.boss.hp;
   Sim.step(g, berry);
+  assert.ok(g.boss && !g.boost);
+  assert.strictEqual(g.berries, 3);
+  assert.strictEqual(hp - g.boss.hp, Math.ceil(g.boss.max * 0.2));
+});
+
+test('five berry strikes finish a boss', () => {
+  const g = Sim.createGame(6);
+  Sim.practiceBoss(g);
+  g.berries = 15;
+  for (let i = 0; i < 240; i++) Sim.step(g, idle);
+  for (let i = 0; i < 5; i++) { Sim.step(g, berry); Sim.step(g, idle); }
   assert.strictEqual(g.boss, null);
-  for (let i = 0; i < 1200; i++) Sim.step(g, idle);
-  assert.ok(!g.dead && g.player.floor >= 130, `floor ${g.player.floor}`);
-  assert.strictEqual(g.bonus, 0);
+  assert.strictEqual(g.bonus, Sim.BOSS_BONUS);
 });
 
 test('berries can be collected during a flight', () => {
