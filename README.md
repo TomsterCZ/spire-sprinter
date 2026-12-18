@@ -8,7 +8,7 @@ An endless tower-climbing game for macOS and the browser. Run to build speed, tu
 
 - Three climbers with their own jump physics, music and world: Pip the lamplighter, Lyra the harp maiden and Nutmeg the squirrel
 - Momentum jumping, wall bounces, unlimited air jumps, fast fall, and a jump that grows with a clean combo
-- Lion-head coins in bronze, silver and gold, five kinds of gems, and magic chests that burst when you land on them
+- Lion-head coins in bronze, silver and gold, five kinds of gems, and magic chests that burst when you land on them (the locked ones need a key)
 - Collect three magic berries for a 100-floor flight, or save six for a 300-floor mega flight
 - A boss every 2000 floors (press `B` on the select screen to practise)
 

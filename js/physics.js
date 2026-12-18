@@ -72,7 +72,7 @@
       dead: false,
       coins: [], coinScore: 0, bronze: 0, silver: 0, gold: 0,
       ruby: 0, green: 0, blue: 0, violet: 0, diamond: 0,
-      berries: 0, nextBerry: 6, nextChest: 14,
+      berries: 0, nextBerry: 6, nextChest: 14, chests: 0, keys: 0,
       boost: null, pads: new Set(),
       boss: null, bossAt: BOSS_EVERY, bosses: 0,
       events: [],
@@ -101,7 +101,9 @@
     const x0 = Math.round(lo + game.rand() * (hi - lo));
     const plat = { n, x0, x1: x0 + w, y, ice: n > 60 && Math.floor(n / 25) % 4 === 3 };
     if (n >= game.nextChest) {
-      plat.chest = { x: (x0 + x0 + w) / 2, open: false };
+      // The very first chest is free; after that about half are locked.
+      plat.chest = { x: (x0 + x0 + w) / 2, open: false, locked: game.chests++ > 0 && game.rand() < 0.5 };
+      if (plat.chest.locked) hideKey(game, n);
       game.nextChest = n + 30 + Math.floor(game.rand() * 30);
     } else if (n >= game.nextBerry) addBerry(game, plat);
     else addCoins(game, plat);
@@ -128,6 +130,16 @@
       const height = game.rand() < 0.5 ? LYING : FLOATING;
       for (let i = 0; i < count; i++) addItem(game, mid + (i - (count - 1) / 2) * 24, plat.y + height, kind);
     } else if (roll < 0.39) addItem(game, mid + (game.rand() - 0.5) * spread, plat.y + FLOATING, pickGem(game));
+  }
+
+  // The key to a locked chest hangs a few floors below it.
+  function hideKey(game, chestFloor) {
+    let m = chestFloor - 3 - Math.floor(game.rand() * 5);
+    while (m > 1 && (game.platforms[m].x1 <= game.platforms[m].x0 || game.platforms[m].chest)) m--;
+    const plat = game.platforms[m];
+    // clear that ledge so the key is easy to see
+    game.coins = game.coins.filter((c) => c.kind === 'berry' || Math.floor(c.y / FLOOR_GAP) !== m);
+    addItem(game, (plat.x0 + plat.x1) / 2 + 26, plat.y + FLOATING, 'key');
   }
 
   function addBerry(game, plat) {
@@ -175,8 +187,7 @@
     }
     game.highest = Math.max(game.highest, plat.n);
     game.events.push({ type: 'land', floor: plat.n, delta, impact });
-    if (plat.chest && !plat.chest.open && Math.abs(p.x - plat.chest.x) < 26) {
-      openChest(game, plat);
+    if (plat.chest && !plat.chest.open && Math.abs(p.x - plat.chest.x) < 26 && openChest(game, plat)) {
       p.vy = 330; p.grounded = false; // the lid flings you up
     }
   }
@@ -232,6 +243,11 @@
         game.events.push({ type: 'berry', count: game.berries, x: c.x, y: c.y });
         continue;
       }
+      if (c.kind === 'key') {
+        c.taken = true; game.keys++;
+        game.events.push({ type: 'key', x: c.x, y: c.y });
+        continue;
+      }
       c.taken = true;
       const value = COIN[c.kind];
       game.coinScore += value;
@@ -243,10 +259,15 @@
   // A chest struck from above flings its hoard up the tower; each piece stops at a random place.
   function openChest(game, plat) {
     const chest = plat.chest;
+    if (chest.locked) {
+      if (!game.keys) { game.events.push({ type: 'locked', x: chest.x, y: plat.y + 20 }); return false; }
+      game.keys--;
+      game.events.push({ type: 'unlock', x: chest.x, y: plat.y + 20 });
+    }
     chest.open = game.time;
     const loot = [];
     for (let i = 0; i < 18; i++) loot.push(i % 5 === 0 ? 'gold' : i % 3 === 0 ? 'silver' : 'bronze');
-    for (let i = 0; i < 7; i++) loot.push(pickGem(game));
+    for (let i = 0; i < (chest.locked ? 12 : 7); i++) loot.push(pickGem(game)); // locked chests hold more
     ensurePlatforms(game, plat.y + 12 * FLOOR_GAP);
     for (const kind of loot) {
       const n = plat.n + 1 + Math.floor(game.rand() * 10);
@@ -257,6 +278,7 @@
         t: 0, time: 0.8 + game.rand() * 0.7, loose: true, delay: 0.35, taken: false });
     }
     game.events.push({ type: 'chest', x: chest.x, y: plat.y + 20 });
+    return true;
   }
 
   // Flung treasure: fast out of the chest, slowing as it reaches its resting place.

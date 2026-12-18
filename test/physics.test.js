@@ -337,6 +337,32 @@ test('landing on a chest bursts it open; walking into it does not', () => {
   assert.ok(Math.max(...left.map((c) => c.y)) > 6 * Sim.FLOOR_GAP, 'flung high');
 });
 
+test('a locked chest needs a key, and opening it spends one', () => {
+  for (const [keys, opens] of [[0, false], [2, true]]) {
+    const g = openAir();
+    g.coins = []; g.keys = keys;
+    g.platforms[0].chest = { x: 200, open: false, locked: true };
+    Object.assign(g.player, { x: 200, y: 60, vy: -100, grounded: false });
+    for (let i = 0; i < 40; i++) Sim.step(g, idle);
+    assert.strictEqual(!!g.platforms[0].chest.open, opens);
+    assert.strictEqual(g.keys, opens ? 1 : 0);
+  }
+});
+
+test('every locked chest has a key waiting below it', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const g = Sim.createGame(seed);
+    Sim.ensurePlatforms(g, 1500 * Sim.FLOOR_GAP);
+    const locked = g.platforms.filter((p) => p.chest?.locked);
+    assert.ok(locked.length > 3);
+    let from = 0;
+    for (const p of locked) {
+      assert.ok(g.coins.some((c) => c.kind === 'key' && c.y < p.y && c.y > Math.max(from, p.y - 12 * Sim.FLOOR_GAP)), `seed ${seed}, floor ${p.n}`);
+      from = p.y;
+    }
+  }
+});
+
 test('three berries fly 100 floors, six fly 300', () => {
   for (const [berries, floors, left] of [[3, 100, 0], [5, 100, 2], [6, 300, 0]]) {
     const g = Sim.createGame(3);

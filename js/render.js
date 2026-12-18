@@ -27,6 +27,9 @@
     diamond: [[18, 8], [46, 8], [62, 24], [32, 61], [2, 24]],
   };
   const GLOWS = { bronze: '#ff8a3d', silver: '#9fb8ff', gold: '#ffb01f' };
+  // 1234567 -> 1 234 567
+  const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
   // Deterministic noise so stonework does not flicker between frames.
   const hash = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -114,7 +117,7 @@
       if (e.type === 'comboEnd') {
         const word = e.floors >= 100 ? 'LEGENDARY!' : e.floors >= 50 ? 'SKYBOUND!' : e.floors >= 25 ? 'SOARING!' : e.floors >= 12 ? 'NIMBLE!' : 'GOOD!';
         popup(word, WIDTH / 2, game.camY + H * 0.72, 38, '#ffd35a', 1.8);
-        popup(`${e.floors} floors  +${e.points}`, WIDTH / 2, game.camY + H * 0.72 - 36, 17, '#fff', 1.8);
+        popup(`${e.floors} floors  +${fmt(e.points)}`, WIDTH / 2, game.camY + H * 0.72 - 36, 17, '#fff', 1.8);
       }
       if (e.type === 'coin' && GEM_ART[e.kind]) {
         const [hi, mid, , name] = GEM_ART[e.kind];
@@ -161,8 +164,17 @@
         flash = 1; shake = 22;
         for (const [r, color, life] of [[120, '#fff', 0.5], [260, '#ffd35a', 0.8], [420, '#ff5fb0', 1.1]]) rings.push({ x: e.x, y: e.y, t: life, life, r, color });
         for (const c of ['#ffd35a', '#ff5fb0', '#7ff3ff', '#fff']) burst(e.x, e.y, 60, c, 380, 1.4, 60);
-        popup('VICTORY!', WIDTH / 2, e.y - 120, 48, '#ffd35a', 3); popup('+' + Sim.BOSS_BONUS, WIDTH / 2, e.y - 170, 24, '#fff', 3);
+        popup('VICTORY!', WIDTH / 2, e.y - 120, 48, '#ffd35a', 3); popup('+' + fmt(Sim.BOSS_BONUS), WIDTH / 2, e.y - 170, 24, '#fff', 3);
       }
+      if (e.type === 'key') {
+        if (!order.includes('key')) order.push('key');
+        pops.key = 0.4;
+        burst(e.x, e.y, 24, '#ffd23a', 160, 0.6);
+        rings.push({ x: e.x, y: e.y, t: 0.4, life: 0.4, r: 50, color: '#ffe27a' });
+        popup('KEY', e.x, e.y + 28, 18, '#ffe27a', 0.9);
+      }
+      if (e.type === 'unlock') { pops.key = 0.4; popup('UNLOCKED', e.x, e.y + 60, 18, '#dfe8ff', 1.2); }
+      if (e.type === 'locked') { shake = Math.max(shake, 4); popup('LOCKED: NEEDS A KEY', WIDTH / 2, e.y + 50, 20, '#cfd8ff', 1.4); }
       if (e.type === 'chest') {
         flash = 0.5; shake = 12;
         rings.push({ x: e.x, y: e.y, t: 0.6, life: 0.6, r: 150, color: '#ffe27a' });
@@ -358,16 +370,21 @@
         g.fillStyle = beam; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x - 55, y - 220); g.lineTo(x + 55, y - 220); g.lineTo(x + 14, y - 14); g.fill();
         g.restore();
       }
-      light(x, y - 10, open ? 26 : 40 + Math.sin(clock * 5) * 6, '#ffcf3a', open ? 0.4 : 0.85);
+      const iron = pl.chest.locked;
+      light(x, y - 10, open ? 26 : 40 + Math.sin(clock * 5) * 6, iron ? '#8ab8ff' : '#ffcf3a', open ? 0.4 : 0.85);
       const box = (bx, by, bw, bh, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(bx, by, bw, bh, r); g.fill(); };
-      box(x - 17, y - 16, 34, 16, 2, '#7a3f1c'); box(x - 17, y - 16, 34, 3, 1, '#ffd86a');
-      for (const bx of [-13, 10]) box(x + bx, y - 16, 3, 16, 1, '#e8b23a');
+      const trim = iron ? '#dfe8ff' : '#ffd86a', band = iron ? '#9aa8c8' : '#e8b23a';
+      box(x - 17, y - 16, 34, 16, 2, iron ? '#3a3f5a' : '#7a3f1c'); box(x - 17, y - 16, 34, 3, 1, trim);
+      for (const bx of [-13, 10]) box(x + bx, y - 16, 3, 16, 1, band);
       g.save(); g.translate(x - 17, y - 16); if (open) g.rotate(-1.9 * Math.min(1, since * 7));
-      box(0, -11, 34, 11, [10, 10, 1, 1], '#94502a'); box(2, -9, 30, 3, 2, '#ffffff33'); box(0, -2, 34, 3, 1, '#ffd86a');
-      for (const bx of [4, 27]) box(bx, -11, 3, 11, 1, '#e8b23a');
+      box(0, -11, 34, 11, [10, 10, 1, 1], iron ? '#4c5274' : '#94502a'); box(2, -9, 30, 3, 2, '#ffffff33'); box(0, -2, 34, 3, 1, trim);
+      for (const bx of [4, 27]) box(bx, -11, 3, 11, 1, band);
       g.restore();
       if (!open) {
-        box(x - 4, y - 19, 8, 9, 2, '#ffe27a'); box(x - 1, y - 16, 2, 4, 1, '#7a3f1c');
+        if (iron) { // padlock
+          g.strokeStyle = '#eef3ff'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y - 15, 5, Math.PI, 0); g.stroke();
+          box(x - 7, y - 15, 14, 12, 3, '#ffc83a'); box(x - 1.5, y - 12, 3, 5, 1, '#5a3a10');
+        } else { box(x - 4, y - 19, 8, 9, 2, '#ffe27a'); box(x - 1, y - 16, 2, 4, 1, '#7a3f1c'); }
         for (let i = 0; i < 4; i++) {
           const t = (clock * 0.8 + i / 4) % 1;
           g.globalAlpha = 1 - t; g.fillStyle = '#fff3b0';
@@ -375,6 +392,18 @@
         }
         g.globalAlpha = 1;
       }
+    }
+
+    function key(x, y, r) {
+      g.save(); g.translate(x, y); g.rotate(-0.7);
+      const gold = g.createLinearGradient(0, -r, 0, r);
+      gold.addColorStop(0, '#fff6b0'); gold.addColorStop(0.5, '#ffc21f'); gold.addColorStop(1, '#a86a00');
+      g.strokeStyle = gold; g.fillStyle = gold; g.lineWidth = r * 0.34; g.lineCap = 'round';
+      g.beginPath(); g.arc(-r * 0.55, 0, r * 0.45, 0, TAU); g.stroke();
+      g.beginPath(); g.moveTo(-r * 0.1, 0); g.lineTo(r, 0); g.stroke();
+      g.fillRect(r * 0.55, 0, r * 0.18, r * 0.55); g.fillRect(r * 0.85, 0, r * 0.18, r * 0.42);
+      g.fillStyle = '#ffffffcc'; g.beginPath(); g.arc(-r * 0.75, -r * 0.3, r * 0.13, 0, TAU); g.fill();
+      g.restore();
     }
 
     function berry(x, y, r) {
@@ -393,6 +422,11 @@
         if (c.taken || c.y < lo - 20 || c.y > hi + 20) continue;
         const lying = c.loose || c.y % FLOOR_GAP < 20; // resting treasure does not bob
         const x = WALL + c.x, y = sy(c.y) + (lying ? 0 : Math.sin(clock * 3 + c.x) * 1.5);
+        if (c.kind === 'key') {
+          light(x, y, 30, '#ffd23a', 0.9);
+          key(x, y, 12);
+          continue;
+        }
         if (c.kind === 'berry') {
           const pulse = 1 + Math.sin(clock * 6) * 0.12;
           light(x, y, 42 * pulse, '#ff3f9a', 0.95);
@@ -424,7 +458,7 @@
       if (!order.length) return;
       g.font = 'bold 12px Futura, "Trebuchet MS", sans-serif';
       const items = order.map((kind) => {
-        const label = String(kind === 'berry' ? `${game.berries}/${game.berries < 3 ? 3 : 6}` : game[kind]);
+        const label = String(kind === 'berry' ? `${game.berries}/${game.berries < 3 ? 3 : 6}` : kind === 'key' ? game.keys : game[kind]);
         return { kind, label, w: 19 + g.measureText(label).width };
       });
       const total = items.reduce((a, b) => a + b.w + 6, 8);
@@ -435,9 +469,10 @@
       for (const { kind, label, w } of items) {
         const grow = 1 + (pops[kind] || 0) * 1.4;
         if (kind === 'berry') berry(x + 7, 19, 6 * grow);
+        else if (kind === 'key') key(x + 8, 18, 7.5 * grow);
         else if (GEM_ART[kind]) gem(x + 7, 18, 7.5 * grow, kind, x);
         else coin(x + 7, 18, 7.5 * grow, kind, -clock * 2.6);
-        text(label, x + 17, 19, 12 * grow, kind === 'berry' ? '#ff9ad0' : (GEM_ART[kind] || COINS[kind])[0], 'left');
+        text(label, x + 17, 19, 12 * grow, kind === 'berry' ? '#ff9ad0' : kind === 'key' ? '#ffe27a' : (GEM_ART[kind] || COINS[kind])[0], 'left');
         x += w + 6;
       }
     }
@@ -481,7 +516,7 @@
     }
 
     function hud(game) {
-      text(String(Sim.score(game)), 46, 20, 19, '#fff', 'left');
+      text(fmt(Sim.score(game)), 46, 20, 19, '#fff', 'left');
       text('FLOOR ' + (game.boost ? Math.max(game.highest, Math.floor(game.player.y / FLOOR_GAP)) : game.highest), 46, 39, 11, '#ffd35a', 'left');
       resources(game);
       if (game.comboTimer > 0 && game.combo > 0 && !game.boss) {
@@ -593,7 +628,7 @@
       g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 16, by + 5, bw - 32, bh * 0.28, bh * 0.14); g.fill();
       text('CLIMB', W / 2, 567, 28, '#fff');
       cards.push({ id: 'go', x: bx, y: by, w: bw, h: bh });
-      if (best.score) text(`Record ${best.score}  ·  floor ${best.floor}  ·  combo ${best.combo}`, W / 2, 622, 12, '#fff');
+      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}  ·  combo ${fmt(best.combo)}`, W / 2, 622, 12, '#fff');
     }
 
     function overlay(mode, game, best) {
@@ -607,7 +642,7 @@
       }
       text(game.boss ? WORLDS[who].boss + ' WINS' : 'THE DARK GOT YOU', c, 170, 28, '#ff7a4a');
       [['SCORE', Sim.score(game)], ['FLOOR', game.highest], ['BEST COMBO', game.bestCombo]].forEach(([k, v], i) => {
-        text(k, c, 222 + i * 64, 12, '#c9bfe0'); text(String(v), c, 248 + i * 64, 30, '#ffd35a');
+        text(k, c, 222 + i * 64, 12, '#c9bfe0'); text(fmt(v), c, 248 + i * 64, 30, '#ffd35a');
       });
       [['bronze', 'silver', 'gold'], Object.keys(GEM_ART)].forEach((kinds, row) => {
         kinds.filter((k) => game[k]).forEach((k, i, all) => {
@@ -616,7 +651,7 @@
           text(String(game[k]), x + 16, y + 1, 17, (GEM_ART[k] || COINS[k])[0], 'left');
         });
       });
-      if (!game.practice) text(`Record ${best.score}  ·  floor ${best.floor}  ·  combo ${best.combo}`, c, 512, 13, '#c9bfe0');
+      if (!game.practice) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}  ·  combo ${fmt(best.combo)}`, c, 512, 13, '#c9bfe0');
       text('ENTER to climb again', c, 556, 22, '#fff');
       text('C to change climber', c, 586, 13, '#c9bfe0');
     }

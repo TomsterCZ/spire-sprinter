@@ -251,6 +251,9 @@
       if (name === 'hurt') { tone(sfxBus, 'sawtooth', 440, t, 0.3, 0.2, 80); hit(t, 0.2, 0.3, 600, sfxBus); }
       if (name === 'bossStart') { tone(sfxBus, 'sawtooth', 55, t, 1.4, 0.25, 44); tone(sfxBus, 'square', 110, t, 1.4, 0.1, 87); }
       if (name === 'bossDown') { hit(t, 1.2, 0.45, 300, sfxBus); [0, 4, 7, 12, 16, 19, 24, 28].forEach((n, i) => tone(sfxBus, 'square', 392 * Math.pow(2, n / 12), t + 0.3 + i * 0.09, 0.4, 0.1)); }
+      if (name === 'key') [0, 7, 12, 19].forEach((n, i) => tone(sfxBus, 'triangle', 1175 * Math.pow(2, n / 12), t + i * 0.05, 0.22, 0.18));
+      if (name === 'locked') { tone(sfxBus, 'square', 130, t, 0.08, 0.16, 90); tone(sfxBus, 'square', 110, t + 0.11, 0.12, 0.16, 70); }
+      if (name === 'unlock') { tone(sfxBus, 'square', 1500, t, 0.03, 0.12); tone(sfxBus, 'square', 900, t + 0.06, 0.05, 0.12); }
       if (name === 'chest') {
         tone(sfxBus, 'triangle', 90, t, 0.3, 0.6, 40); hit(t, 0.35, 0.35, 900, sfxBus);
         [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => tone(sfxBus, 'square', 523 * Math.pow(2, n / 12), t + 0.08 + i * 0.05, 0.22, 0.09));
