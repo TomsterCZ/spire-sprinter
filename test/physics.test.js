@@ -220,13 +220,33 @@ test('a berry flight goes 100 floors and ends safely, from ground or air', () =>
     Sim.step(g, berry);
     // berries lying in the flight path must not refill the pocket
     for (let n = 16; n < 40; n++) g.coins.push({ x: g.player.x, y: n * Sim.FLOOR_GAP, kind: 'berry', taken: false });
-    for (let i = 0; i < 1200; i++) Sim.step(g, idle);
+    for (let i = 0; i < 1600; i++) Sim.step(g, idle);
     assert.strictEqual(g.berries, 0, `seed ${seed}`);
     assert.ok(!g.dead, `seed ${seed}`);
     assert.ok(g.player.floor >= 114 && g.player.floor <= 116, `floor ${g.player.floor}`);
     assert.strictEqual(g.platforms[g.player.floor].x1 - g.platforms[g.player.floor].x0, Sim.WIDTH);
     assert.strictEqual(g.combo, 0);
   }
+});
+
+test('steering toward the trail picks up nearly all of it', () => {
+  const g = Sim.createGame(8);
+  g.berries = 3;
+  Sim.step(g, berry);
+  const trail = g.coins.filter((c) => c.y > 6 * Sim.FLOOR_GAP && c.y < 95 * Sim.FLOOR_GAP && c.kind !== 'berry');
+  for (let i = 0; i < 1600 && g.boost; i++) {
+    const next = trail.find((c) => !c.taken && c.y > g.player.y + 120);
+    const d = next ? next.x - g.player.x : 0;
+    Sim.step(g, { ...idle, left: d < -12, right: d > 12 });
+  }
+  const got = trail.filter((c) => c.taken).length / trail.length;
+  assert.ok(got > 0.85, `${Math.round(got * 100)}%`);
+});
+
+test('a boss fight starts with five lives', () => {
+  const g = Sim.createGame(1);
+  Sim.practiceBoss(g);
+  assert.strictEqual(g.boss.hearts, 5);
 });
 
 test('jumping never spends the berries', () => {
@@ -390,7 +410,7 @@ test('three berries fly 100 floors, six fly 300', () => {
     Sim.ensurePlatforms(g, 2000);
     g.berries = berries;
     Sim.step(g, berry);
-    for (let i = 0; i < 1500; i++) Sim.step(g, idle);
+    for (let i = 0; i < 2000; i++) Sim.step(g, idle);
     assert.strictEqual(g.player.floor, floors, `${berries} berries`);
     assert.strictEqual(g.berries, left);
   }

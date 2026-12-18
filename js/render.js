@@ -142,7 +142,7 @@
         burst(e.x, e.y, 34, '#ff5fb0', 190, 0.7);
         rings.push({ x: e.x, y: e.y, t: 0.5, life: 0.5, r: 70, color: '#ff5fb0' });
         flash = Math.max(flash, 0.2);
-        popup(e.count === 3 ? 'BERRY POWER READY!' : e.count === 6 ? 'MEGA BERRY POWER!' : `MAGIC BERRY ${e.count}/${e.count < 3 ? 3 : 6}`, WIDTH / 2, e.y + 70, e.count % 3 ? 22 : 30, '#ff8fc8', 1.3);
+        popup(e.count === 3 ? 'BERRY POWER READY!' : e.count === 6 ? 'MEGA BERRY POWER!' : 'MAGIC BERRY', WIDTH / 2, e.y + 70, e.count % 3 ? 22 : 30, '#ff8fc8', 1.3);
       }
       if (e.type === 'charge') {
         rings.push({ x: e.x, y: e.y + 14, t: 0.8, life: 0.8, r: -150, color: '#ff5fb0' }); // closes inward
@@ -494,27 +494,36 @@
     }
 
     // Resources, top right: each entry appears the first time you pick that thing up.
+    // They stay clear of the score on the left and wrap onto more rows when needed.
     function resources(game) {
       if (!order.length) return;
       g.font = 'bold 12px Futura, "Trebuchet MS", sans-serif';
-      const items = order.map((kind) => {
-        const label = String(kind === 'berry' ? `${game.berries}/${game.berries < 3 ? 3 : 6}` : kind === 'key' ? game.keys : game[kind]);
-        return { kind, label, w: 19 + g.measureText(label).width };
-      });
-      const total = items.reduce((a, b) => a + b.w + 6, 8);
-      let x = W - 6 - total;
-      g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(x, 6, total, 24, 12); g.fill();
-      g.strokeStyle = '#f0cd8677'; g.lineWidth = 1; g.stroke();
-      x += 7;
-      for (const { kind, label, w } of items) {
-        const grow = 1 + (pops[kind] || 0) * 1.4;
-        if (kind === 'berry') berry(x + 7, 19, 6 * grow);
-        else if (kind === 'key') key(x + 8, 18, 7.5 * grow);
-        else if (GEM_ART[kind]) gem(x + 7, 18, 7.5 * grow, kind, x);
-        else coin(x + 7, 18, 7.5 * grow, kind, -clock * 2.6);
-        text(label, x + 17, 19, 12 * grow, kind === 'berry' ? '#ff9ad0' : kind === 'key' ? '#ffe27a' : (GEM_ART[kind] || COINS[kind])[0], 'left');
-        x += w + 6;
+      const rows = [[]];
+      let used = 0;
+      for (const kind of order) {
+        const label = String(kind === 'berry' ? game.berries : kind === 'key' ? game.keys : game[kind]);
+        const w = 19 + g.measureText(label).width;
+        if (used + w + 6 > W - 164 && rows.at(-1).length) { rows.push([]); used = 0; }
+        rows.at(-1).push({ kind, label, w });
+        used += w + 6;
       }
+      rows.forEach((items, row) => {
+        const total = items.reduce((a, b) => a + b.w + 6, 8);
+        let x = W - 6 - total;
+        const y = 6 + row * 27;
+        g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(x, y, total, 24, 12); g.fill();
+        g.strokeStyle = '#f0cd8677'; g.lineWidth = 1; g.stroke();
+        x += 7;
+        for (const { kind, label, w } of items) {
+          const grow = 1 + (pops[kind] || 0) * 1.4;
+          if (kind === 'berry') berry(x + 7, y + 13, 6 * grow);
+          else if (kind === 'key') key(x + 8, y + 12, 7.5 * grow);
+          else if (GEM_ART[kind]) gem(x + 7, y + 12, 7.5 * grow, kind, x);
+          else coin(x + 7, y + 12, 7.5 * grow, kind, -clock * 2.6);
+          text(label, x + 17, y + 13, 12 * grow, kind === 'berry' ? '#ff9ad0' : kind === 'key' ? '#ffe27a' : (GEM_ART[kind] || COINS[kind])[0], 'left');
+          x += w + 6;
+        }
+      });
     }
 
     // Zoom-blur smear: the finished frame laid over itself, stretched outwards.
@@ -570,16 +579,16 @@
       if (game.berries >= 3 && !game.boost) {
         const mega = game.berries >= Sim.BERRY_MAX;
         g.globalAlpha = 0.8 + Math.sin(clock * 8) * 0.2;
-        light(W / 2, 74, mega ? 150 : 110, mega ? '#ffb01f' : '#ff3f9a', 0.6);
-        text(mega ? 'SPACE: MEGA FLIGHT' : 'SPACE: BERRY FLIGHT', W / 2, game.boss ? 100 : 68, 19, mega ? '#ffd35a' : '#ff8fc8');
+        light(W / 2, 92, mega ? 150 : 110, mega ? '#ffb01f' : '#ff3f9a', 0.6);
+        text(mega ? 'PRESS SPACEBAR FOR MEGA FLIGHT' : 'PRESS SPACEBAR FOR BERRY FLIGHT', W / 2, game.boss ? 112 : 92, 16, mega ? '#ffd35a' : '#ff8fc8');
         g.globalAlpha = 1;
       }
       if (game.boss) text('X TO SHOOT', W / 2, H - 24, 14, '#fff');
       const b = game.boss;
       if (b) {
-        text(WORLDS[who].boss, W / 2, 58, 15, '#fff');
-        g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(100, 70, W - 200, 10, 5); g.fill();
-        g.fillStyle = '#ff4a5a'; g.beginPath(); g.roundRect(102, 72, Math.max(0, (W - 204) * b.hp / b.max), 6, 3); g.fill();
+        text(WORLDS[who].boss, W / 2, 70, 15, '#fff');
+        g.fillStyle = '#100a1ed0'; g.beginPath(); g.roundRect(100, 82, W - 200, 10, 5); g.fill();
+        g.fillStyle = '#ff4a5a'; g.beginPath(); g.roundRect(102, 84, Math.max(0, (W - 204) * b.hp / b.max), 6, 3); g.fill();
         for (let i = 0; i < b.full; i++) {
           const x = 52 + i * 26, y = H - 24;
           g.fillStyle = i < b.hearts ? '#ff4a6a' : '#3a2a40';
@@ -659,8 +668,15 @@
         g.restore();
       });
       art.reset();
-      cards = [{ id: 'go', x: -2000, y: -2000, w: 5000, h: 5000 }]; // click anywhere
-      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}`, W / 2, 596, 13, '#fff');
+      const pulse = 1 + Math.sin(clock * 4) * 0.03, bw = 220 * pulse, bh = 56 * pulse, bx = W / 2 - bw / 2, by = 550 - bh / 2;
+      light(W / 2, 550, 150, '#ffb01f', 0.55);
+      const gold = g.createLinearGradient(0, by, 0, by + bh);
+      gold.addColorStop(0, '#ffe89a'); gold.addColorStop(0.5, '#ffc23a'); gold.addColorStop(1, '#f0892a');
+      g.fillStyle = gold; g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fill();
+      g.fillStyle = '#ffffff77'; g.beginPath(); g.roundRect(bx + 18, by + 6, bw - 36, bh * 0.26, bh * 0.13); g.fill();
+      text('CLIMB', W / 2, 552, 32, '#fff');
+      cards = [{ id: 'go', x: bx, y: by, w: bw, h: bh }];
+      if (best.score) text(`Record ${fmt(best.score)}  ·  floor ${fmt(best.floor)}`, W / 2, 610, 13, '#fff');
     }
 
     // Between worlds: the last one is cleared, and the story moves on.

@@ -28,7 +28,7 @@
     ledge: 4,           // extra px of forgiveness at platform edges
     grab: 17,           // how far to the side you can pick things up
     bossHealth: 24,     // hits needed for the first boss (each later one needs 12 more)
-    bossHearts: 3,      // hits you can take
+    bossHearts: 5,      // hits you can take
     bossPause: 1.9,     // seconds between attacks (shortens as the boss weakens)
     bossAim: 1,         // speed of what the boss throws, 1 = normal
     shotPause: 0.38,    // seconds between your shots
@@ -42,8 +42,8 @@
   // Gems and how often each turns up (out of 100 gems).
   const GEMS = [['ruby', 30], ['green', 24], ['blue', 20], ['violet', 16], ['diamond', 10]];
   const BERRIES_NEEDED = 3;
-  const FLIGHT_FLOORS = 100, CHARGE_TIME = 0.9, CRUISE_TIME = 4.4;
-  const BERRY_MAX = 6, MEGA_FLOORS = 300, MEGA_TIME = 7;
+  const FLIGHT_FLOORS = 100, CHARGE_TIME = 0.9, CRUISE_TIME = 6.5;
+  const BERRY_MAX = 6, MEGA_FLOORS = 300, MEGA_TIME = 11;
   const SLOW_AT = 0.76; // fraction of the cruise where braking and zoom-in begin
 
   const BOSS_EVERY = 1000, ARENA_FLOORS = 10, HEARTS = 3, BOSS_BONUS = 5000;
@@ -223,11 +223,23 @@
     game.coyote = game.buffer = 0;
     // A winding river of treasure along the flight path.
     const start = Math.floor(p.y / FLOOR_GAP);
+    // Long, gentle swings that can be followed at flying speed, starting where you are.
     for (let n = start + 5; n < target - 3; n++) {
-      const x = WIDTH / 2 + Math.sin(n * 0.21) * 130 + Math.sin(n * 0.53) * 30;
-      addItem(game, x, n * FLOOR_GAP + FLOATING, n % (mega ? 9 : 23) === 7 ? pickGem(game) : n % 17 === 0 ? 'gold' : n % 5 === 0 ? 'silver' : 'bronze');
+      const sway = Math.min(1, (n - start - 5) / 12);
+      const x = p.x + (WIDTH / 2 - p.x) * sway + Math.sin((n - start) * 0.1) * 110 * sway;
+      const kind = n % (mega ? 9 : 23) === 7 ? pickGem(game) : n % 17 === 0 ? 'gold' : n % 5 === 0 ? 'silver' : 'bronze';
+      addItem(game, x, n * FLOOR_GAP + FLOATING, kind);
     }
     game.events.push({ type: 'charge', x: p.x, y: p.y, mega });
+  }
+
+  // In flight, treasure close ahead is drawn in towards you.
+  function magnet(game, dt) {
+    const p = game.player;
+    for (const c of game.coins) {
+      if (c.taken || c.kind === 'berry' || c.y < p.y - 20 || c.y > p.y + 190 || Math.abs(c.x - p.x) > 95) continue;
+      c.x = approach(c.x, p.x, 520 * dt);
+    }
   }
 
   // Sweep the hero's body over the items for this step.
@@ -323,6 +335,7 @@
     }
     p.vy = (p.y - prevY) / dt;
     ensurePlatforms(game, p.y + VIEW_H * 2);
+    magnet(game, dt);
     collect(game, prevY);
     const over = p.y - (game.camY + VIEW_H * 0.42);
     if (over > 0) game.camY += over * Math.min(1, 24 * dt);

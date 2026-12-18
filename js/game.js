@@ -10,7 +10,7 @@
   const params = {};
   // Each climber has their own physics, plus whatever you changed for them in the tuning panel.
   const baseFor = (id) => Object.assign({}, DEFAULTS, info(id).params);
-  const tuned = (id) => Object.assign(baseFor(id), load('spire.tune.' + id, {}));
+  const tuned = (id) => Object.assign(baseFor(id), load('spire.tune2.' + id, {}));
   let who = 'pip'; // every climb starts here; the others follow as you go up
   let best = load('spire.best', { score: 0, floor: 0, combo: 0 });
   let hitstop = 0; // brief freeze that sells the flight's take-off
@@ -109,7 +109,7 @@
       const input = Object.assign(document.createElement('input'), { type: 'range', min, max, step: stepSize, value: params[key] });
       const out = document.createElement('b');
       out.textContent = params[key];
-      input.oninput = () => { params[key] = +input.value; out.textContent = input.value; save('spire.tune.' + who, params); };
+      input.oninput = () => { params[key] = +input.value; out.textContent = input.value; save('spire.tune2.' + who, params); };
       input.onchange = () => input.blur();
       label.append(key, out, input);
       rows.append(label);
@@ -118,7 +118,7 @@
   Chip.setSong(info(who).song);
   buildPanel();
   document.getElementById('reset').onclick = (e) => {
-    Object.assign(params, baseFor(who)); save('spire.tune.' + who, {}); buildPanel(); e.target.blur();
+    Object.assign(params, baseFor(who)); save('spire.tune2.' + who, {}); buildPanel(); e.target.blur();
   };
 
   // ---- loop: fixed 120 Hz physics, rendering interpolates ----
