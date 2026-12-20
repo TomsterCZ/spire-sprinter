@@ -515,3 +515,77 @@ test('a bat knocks you down off your ledge', () => {
   for (let i = 0; i < 12; i++) Sim.step(g, idle);
   assert.ok(g.player.y < floor.y && !g.player.grounded);
 });
+
+test('a magnet in a berry flight keeps pulling until the flight ends', () => {
+  const g = openAir();
+  g.berries = 3;
+  g.coins = [];
+  Sim.step(g, berry);
+  g.coins.push({ x: g.player.x, y: g.player.y + 20, kind: 'magnet', taken: false });
+  Sim.step(g, idle);
+  assert.ok(g.magnetOn);
+  const late = { x: 20, y: g.player.y + 2500, kind: 'gold', taken: false }; // not on screen yet
+  g.coins.push(late);
+  for (let i = 0; i < 1600 && g.boost; i++) Sim.step(g, idle);
+  assert.ok(late.taken);
+  assert.strictEqual(g.magnetOn, false);
+});
+
+test('the flying cloud goes where you steer, hovers, and soon ends', () => {
+  const g = openAir();
+  g.coins = [{ x: g.player.x, y: 16, kind: 'cloud', taken: false }];
+  Sim.step(g, idle);
+  assert.ok(g.cloud > 0);
+  for (let i = 0; i < 120; i++) Sim.step(g, jump);
+  const high = g.player.y;
+  assert.ok(high > 200, `${high}`);
+  for (let i = 0; i < 60; i++) Sim.step(g, idle);
+  const still = g.player.y;
+  for (let i = 0; i < 60; i++) Sim.step(g, idle);
+  assert.ok(Math.abs(g.player.y - still) < 1, 'hovers');
+  for (let i = 0; i < Sim.CLOUD_TIME * 120; i++) Sim.step(g, idle);
+  assert.strictEqual(g.cloud, 0);
+});
+
+test('every world has three animals of its own', () => {
+  const worlds = [0, 1000, 2000].map((f) => Sim.animalsAt(f));
+  assert.strictEqual(new Set(worlds.flat()).size, 9);
+  worlds.forEach((w) => assert.strictEqual(w.length, 3));
+  assert.ok(worlds.flat().every((k) => Sim.ANIMALS[k]));
+});
+
+test('each boss has its own moves, and every move plays out and clears away', () => {
+  assert.deepStrictEqual([1000, 2000, 3000].map((f) => Sim.bossKind(f)), ['pip', 'lyra', 'nutmeg']);
+  const own = Object.values(Sim.BOSS_MOVES).flat();
+  assert.strictEqual(new Set(own).size, 6);
+  for (const move of ['orbs', 'rocks', 'roller', ...own]) {
+    const g = Sim.createGame(5);
+    Sim.practiceBoss(g);
+    for (let i = 0; i < 260; i++) Sim.step(g, idle);
+    g.boss.hazards = []; g.boss.next = 999;
+    Sim.attack(g, move);
+    assert.ok(g.boss.hazards.length || g.boss.swoop, move);
+    let hits = 0;
+    for (let i = 0; i < 120 * 9; i++) { Sim.step(g, idle); hits += g.events.filter((e) => e.type === 'hurt').length; g.events.length = 0; g.boss.hearts = 5; }
+    assert.strictEqual(g.boss.hazards.length, 0, move + ' leftovers');
+    assert.ok(!g.boss.swoop && !g.boss.wind, move);
+    assert.ok([g.player.x, g.player.y, g.boss.x, g.boss.y].every(Number.isFinite), move);
+  }
+});
+
+test('animals are about during a berry flight, and only shove you aside', () => {
+  const g = openAir();
+  g.berries = 3;
+  Sim.step(g, berry);
+  let seen = 0, hits = 0;
+  const to = g.boost.to;
+  for (let i = 0; i < 1600 && g.boost; i++) {
+    Sim.step(g, idle);
+    seen += g.events.filter((e) => e.type === 'bat').length;
+    hits += g.events.filter((e) => e.type === 'batHit').length;
+    g.events.length = 0;
+  }
+  assert.ok(seen >= 3, `${seen} seen`);
+  assert.ok(!g.boost && Math.abs(g.player.y - to) < 5, 'still lands at the top');
+  assert.strictEqual(g.bats.length, 0);
+});
