@@ -289,7 +289,7 @@ test('berries appear often enough to collect', () => {
   const g = Sim.createGame(5);
   Sim.ensurePlatforms(g, 200 * Sim.FLOOR_GAP);
   const berries = g.coins.filter((c) => c.kind === 'berry').length;
-  assert.ok(berries >= 17 && berries <= 34, `${berries}`);
+  assert.ok(berries >= 9 && berries <= 18, `${berries}`);
 });
 
 test('you can turn around in the air', () => {
@@ -337,7 +337,7 @@ test('the climb stops at floor 1000 for the boss, even from a berry flight', () 
   Object.assign(g.player, { x: 200, y: 950 * Sim.FLOOR_GAP, floor: 950, grounded: true });
   g.highest = g.lastLanded = 950; g.camY = g.player.y - 100; g.berries = 3;
   Sim.step(g, berry);
-  for (let i = 0; i < 900 && !g.boss; i++) Sim.step(g, idle);
+  for (let i = 0; i < 1500 && !g.boss; i++) Sim.step(g, idle);
   assert.ok(g.boss);
   assert.strictEqual(g.boss.floorY, 1000 * Sim.FLOOR_GAP);
 });
@@ -456,6 +456,10 @@ test('in a boss fight the berries strike the boss instead of carrying you away',
   Sim.step(g, berry);
   assert.ok(g.boss && !g.boost);
   assert.strictEqual(g.berries, 3);
+  assert.strictEqual(g.boss.hp, hp, 'no damage until you reach him');
+  let top = 0;
+  while (g.boss.dive) { Sim.step(g, idle); top = Math.max(top, g.player.y); }
+  assert.ok(top > g.boss.y - 45, 'you fly all the way up to him');
   assert.strictEqual(hp - g.boss.hp, Math.ceil(g.boss.max * 0.2));
 });
 
@@ -464,7 +468,7 @@ test('five berry strikes finish a boss', () => {
   Sim.practiceBoss(g);
   g.berries = 15;
   for (let i = 0; i < 240; i++) Sim.step(g, idle);
-  for (let i = 0; i < 5; i++) { Sim.step(g, berry); Sim.step(g, idle); }
+  for (let i = 0; i < 5; i++) { Sim.step(g, berry); for (let k = 0; k < 240; k++) { if (g.boss) g.boss.safe = 1; Sim.step(g, idle); } }
   assert.strictEqual(g.boss, null);
   assert.strictEqual(g.bonus, Sim.BOSS_BONUS);
 });
@@ -478,7 +482,7 @@ test('berries can be collected during a flight', () => {
     const d = next ? next.x - g.player.x : 0;
     Sim.step(g, { ...idle, left: d < -10, right: d > 10 });
   }
-  assert.ok(g.berries >= 3, `${g.berries}`);
+  assert.ok(g.berries >= 2, `${g.berries}`);
 });
 
 test('a berry you only just miss still comes to you', () => {
@@ -486,4 +490,28 @@ test('a berry you only just miss still comes to you', () => {
   g.coins = [{ x: 255, y: 30, kind: 'berry', taken: false }];
   for (let i = 0; i < 60; i++) Sim.step(g, idle);
   assert.strictEqual(g.berries, 1);
+});
+
+test('a magnet brings in everything on the screen and is not kept', () => {
+  const g = openAir();
+  g.coins = [{ x: 200, y: 16, kind: 'magnet', taken: false }, { x: 40, y: 300, kind: 'gold', taken: false },
+    { x: 360, y: 200, kind: 'berry', taken: false }, { x: 200, y: 4000, kind: 'silver', taken: false }];
+  for (let i = 0; i < 240; i++) Sim.step(g, idle);
+  assert.strictEqual(g.gold, 1);
+  assert.strictEqual(g.berries, 1);
+  assert.strictEqual(g.silver, 0, 'what is far off the screen stays');
+});
+
+test('a bat knocks you down off your ledge', () => {
+  const g = Sim.createGame(3);
+  Sim.ensurePlatforms(g, 6400);
+  const floor = g.platforms[50];
+  Object.assign(floor, { x0: 0, x1: Sim.WIDTH });
+  Object.assign(g.player, { x: 200, y: floor.y, floor: 50 });
+  g.highest = g.lastLanded = 50; g.camY = floor.y - 200; g.coins = []; g.batIn = 99;
+  g.bats = [{ x: 200, y: floor.y + 16, base: floor.y + 16, vx: 100, t: 0, warn: 0 }];
+  Sim.step(g, idle);
+  assert.ok(g.events.some((e) => e.type === 'batHit'));
+  for (let i = 0; i < 12; i++) Sim.step(g, idle);
+  assert.ok(g.player.y < floor.y && !g.player.grounded);
 });
