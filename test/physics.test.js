@@ -516,7 +516,7 @@ test('a bat knocks you down off your ledge', () => {
   assert.ok(g.player.y < floor.y && !g.player.grounded);
 });
 
-test('a magnet in a berry flight keeps pulling until the flight ends', () => {
+test('a magnet in a berry flight pulls for just a glimpse', () => {
   const g = openAir();
   g.berries = 3;
   g.coins = [];
@@ -524,11 +524,23 @@ test('a magnet in a berry flight keeps pulling until the flight ends', () => {
   g.coins.push({ x: g.player.x, y: g.player.y + 20, kind: 'magnet', taken: false });
   Sim.step(g, idle);
   assert.ok(g.magnetOn);
-  const late = { x: 20, y: g.player.y + 2500, kind: 'gold', taken: false }; // not on screen yet
+  for (let i = 0; i < 240 && g.boost; i++) Sim.step(g, idle);   // two seconds on
+  assert.strictEqual(g.magnetOn, false);
+  const late = { x: 20, y: g.player.y + 2500, kind: 'gold', taken: false };
   g.coins.push(late);
   for (let i = 0; i < 1600 && g.boost; i++) Sim.step(g, idle);
-  assert.ok(late.taken);
-  assert.strictEqual(g.magnetOn, false);
+  assert.ok(!late.taken, 'the pull is over, so far-off treasure stays');
+});
+
+test('every chest is locked, and its key lies on the way up', () => {
+  for (const seed of [1, 2, 3]) {
+    const g = Sim.createGame(seed);
+    Sim.ensurePlatforms(g, 64 * 900);
+    const chests = g.platforms.filter((p) => p.chest);
+    assert.ok(chests.length > 10);
+    assert.ok(chests.every((p) => p.chest.locked));
+    assert.ok(g.coins.filter((c) => c.kind === 'key').length >= chests.length - 1);
+  }
 });
 
 test('the flying cloud goes where you steer, hovers, and soon ends', () => {
