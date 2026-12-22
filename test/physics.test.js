@@ -463,6 +463,19 @@ test('in a boss fight the berries strike the boss instead of carrying you away',
   assert.strictEqual(hp - g.boss.hp, Math.ceil(g.boss.max * 0.2));
 });
 
+test('after a strike you drop back to where it began, not onto a ledge up by the boss', () => {
+  const g = Sim.createGame(6);
+  Sim.practiceBoss(g);
+  g.berries = 3;
+  for (let i = 0; i < 240; i++) Sim.step(g, idle);
+  const start = g.player.y;
+  Sim.step(g, berry);
+  while (g.boss.dive) Sim.step(g, idle);
+  g.boss.hp = 999; g.boss.max = 999;
+  for (let i = 0; i < 600 && !g.player.grounded; i++) { Sim.step(g, idle); g.boss.next = 99; g.boss.hazards = []; }
+  assert.ok(g.player.grounded && g.player.y <= start + 1, `landed at ${g.player.y}, began at ${start}`);
+});
+
 test('five berry strikes finish a boss', () => {
   const g = Sim.createGame(6);
   Sim.practiceBoss(g);

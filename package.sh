@@ -11,7 +11,7 @@ pkgbuild --analyze --root "$TMP/root" "$TMP/component.plist" >/dev/null
 # Always install into Applications, even if another copy of the app exists elsewhere.
 plutil -replace 0.BundleIsRelocatable -bool NO "$TMP/component.plist"
 pkgbuild --root "$TMP/root" --component-plist "$TMP/component.plist" --install-location /Applications \
-  --identifier local.spiresprinter.pkg --version 1.7 "$TMP/game.pkg" >/dev/null
+  --identifier local.spiresprinter.pkg --version 1.8 "$TMP/game.pkg" >/dev/null
 productbuild --synthesize --package "$TMP/game.pkg" "$TMP/distribution.xml" >/dev/null
 sed -i '' 's|</installer-gui-script>|    <title>Spire Sprinter</title>\
 </installer-gui-script>|' "$TMP/distribution.xml"
