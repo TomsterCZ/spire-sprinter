@@ -573,7 +573,7 @@ test('each boss has its own moves, and every move plays out and clears away', ()
   }
 });
 
-test('animals are about during a berry flight, and only shove you aside', () => {
+test('animals are about during a berry flight, and you smash through them', () => {
   const g = openAir();
   g.berries = 3;
   Sim.step(g, berry);
@@ -588,4 +588,18 @@ test('animals are about during a berry flight, and only shove you aside', () => 
   assert.ok(seen >= 3, `${seen} seen`);
   assert.ok(!g.boost && Math.abs(g.player.y - to) < 5, 'still lands at the top');
   assert.strictEqual(g.bats.length, 0);
+});
+
+test('in a berry flight an animal in your way is smashed and the flight goes on', () => {
+  const g = openAir();
+  g.berries = 3;
+  Sim.step(g, berry);
+  g.batIn = 99; g.cloud = 0; g.dazed = 0;
+  const p = g.player;
+  g.bats = [{ x: p.x, y: p.y + 16, base: p.y + 16, vx: 0, t: 0, warn: 0 }];
+  Sim.step(g, idle);
+  assert.ok(g.events.some((e) => e.type === 'smash'));
+  assert.ok(!g.events.some((e) => e.type === 'batHit'));
+  assert.strictEqual(g.bats.length, 0);
+  assert.ok(g.boost && g.dazed === 0);
 });
